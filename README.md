@@ -58,13 +58,10 @@ ping 192.168.1.1
 
 ## 🧪 What This Code Actually Does
 
-Launches hundreds of ICMP probes simultaneously
-
-Updates host status every few seconds
-
-Identifies hosts going UP or DOWN
-
-Works on Windows and Linux without admin privileges
+- Launches hundreds of ICMP probes simultaneously
+- Updates host status every few seconds
+- Identifies hosts going UP or DOWN
+- Works on Windows and Linux without admin privileges
 
 This is real scanning behavior.
 
