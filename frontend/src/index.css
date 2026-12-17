@@ -1,0 +1,159 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Enterprise NOC Design System Tokens
+ * Dark Mode (Default Primary NOC Experience) & Light Mode High-Contrast Fallback
+ */
+:root {
+  --noc-bg: #F4F6FB;
+  --noc-sidebar: #ECEFF7;
+  --noc-card: #FFFFFF;
+  --noc-surface: #F0F3FA;
+  --noc-surface-hover: #E6EAF5;
+  --noc-border: #D5DCEB;
+  --noc-border-subtle: #E3E8F4;
+  --noc-accent: #6938F5;
+  --noc-accent-hover: #5828E0;
+  --noc-accent-soft: rgba(105, 56, 245, 0.10);
+  --noc-success: #00A870;
+  --noc-success-soft: rgba(0, 168, 112, 0.12);
+  --noc-warning: #D98A00;
+  --noc-warning-soft: rgba(217, 138, 0, 0.12);
+  --noc-critical: #E53935;
+  --noc-critical-soft: rgba(229, 57, 53, 0.12);
+  --noc-info: #2577D9;
+  --noc-info-soft: rgba(37, 119, 217, 0.12);
+  --noc-text: #11162B;
+  --noc-text-secondary: #47506F;
+  --noc-text-muted: #6C7594;
+  --noc-shadow-card: 0 1px 2px rgba(17, 22, 43, 0.05);
+  --noc-shadow-elevated: 0 10px 30px rgba(17, 22, 43, 0.12);
+  color-scheme: light;
+}
+
+html.dark {
+  --noc-bg: #0D0D1B;
+  --noc-sidebar: #0B0C16;
+  --noc-card: #1B1D36;
+  --noc-surface: #222541;
+  --noc-surface-hover: #282C4D;
+  --noc-border: #30334F;
+  --noc-border-subtle: #252842;
+  --noc-accent: #6938F5;
+  --noc-accent-hover: #8057FF;
+  --noc-accent-soft: rgba(105, 56, 245, 0.16);
+  --noc-success: #00D68F;
+  --noc-success-soft: rgba(0, 214, 143, 0.14);
+  --noc-warning: #FFB020;
+  --noc-warning-soft: rgba(255, 176, 32, 0.14);
+  --noc-critical: #FF453A;
+  --noc-critical-soft: rgba(255, 69, 58, 0.14);
+  --noc-info: #4299F5;
+  --noc-info-soft: rgba(66, 153, 245, 0.14);
+  --noc-text: #F3F4FF;
+  --noc-text-secondary: #A4ABC7;
+  --noc-text-muted: #78819F;
+  --noc-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.28);
+  --noc-shadow-elevated: 0 14px 36px rgba(4, 5, 14, 0.55);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-noc-bg: var(--noc-bg);
+  --color-noc-sidebar: var(--noc-sidebar);
+  --color-noc-card: var(--noc-card);
+  --color-noc-surface: var(--noc-surface);
+  --color-noc-surface-hover: var(--noc-surface-hover);
+  --color-noc-border: var(--noc-border);
+  --color-noc-border-subtle: var(--noc-border-subtle);
+  --color-noc-accent: var(--noc-accent);
+  --color-noc-accent-hover: var(--noc-accent-hover);
+  --color-noc-accent-soft: var(--noc-accent-soft);
+  --color-noc-success: var(--noc-success);
+  --color-noc-success-soft: var(--noc-success-soft);
+  --color-noc-warning: var(--noc-warning);
+  --color-noc-warning-soft: var(--noc-warning-soft);
+  --color-noc-critical: var(--noc-critical);
+  --color-noc-critical-soft: var(--noc-critical-soft);
+  --color-noc-info: var(--noc-info);
+  --color-noc-info-soft: var(--noc-info-soft);
+  --color-noc-text: var(--noc-text);
+  --color-noc-text-secondary: var(--noc-text-secondary);
+  --color-noc-text-muted: var(--noc-text-muted);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--noc-bg);
+  color: var(--noc-text);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+/* Custom subtle scrollbars for the primary content viewport & data drawers */
+.noc-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.noc-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.noc-scroll::-webkit-scrollbar-thumb {
+  background: var(--noc-border);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.noc-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--noc-text-muted);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+/* Enterprise surface utilities */
+.noc-card {
+  background-color: var(--noc-card);
+  border: 1px solid var(--noc-border);
+  border-radius: 12px;
+  box-shadow: var(--noc-shadow-card);
+}
+
+.noc-surface {
+  background-color: var(--noc-surface);
+  border: 1px solid var(--noc-border);
+  border-radius: 10px;
+}
+
+.noc-input {
+  background-color: var(--noc-bg);
+  border: 1px solid var(--noc-border);
+  border-radius: 8px;
+  color: var(--noc-text);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.noc-input:focus {
+  outline: none;
+  border-color: var(--noc-accent);
+  box-shadow: 0 0 0 3px var(--noc-accent-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

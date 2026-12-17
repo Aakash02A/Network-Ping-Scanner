@@ -1,0 +1,1227 @@
+﻿openapi: 3.1.0
+info:
+  title: Network Ping Scanner NOC API
+  version: 1.0.0
+  description: >-
+    REST API specification for the Network Ping Scanner Network Operations Center (NOC) dashboard.
+    Covers asynchronous ICMP subnet scanning, device inventory, managed subnets/VLANs,
+    logical topology, continuous live monitoring, SLA availability, threshold alerts,
+    longitudinal analytics, report generation/export, and system settings. This is a proposed contract; no backend is implemented.
+servers:
+  - url: http://127.0.0.1:8000/api
+    description: Local NOC Collector Default URL (matches UI default backendUrl)
+tags:
+  - name: System
+    description: Engine health checks and global search
+  - name: Dashboard
+    description: Fleet summary KPIs and activity/latency trends
+  - name: Scans
+    description: Asynchronous ICMP discovery scanner and scan history archive
+  - name: Devices
+    description: Discovered endpoint inventory and per-host probe telemetry
+  - name: Networks
+    description: Managed CIDR subnets and VLAN profiles CRUD
+  - name: Topology
+    description: Subnet-to-host logical topology view
+  - name: Monitor
+    description: Continuous ICMP monitoring controls and live event stream
+  - name: Availability
+    description: Historical SLA uptime ratios and latency baselines
+  - name: Alerts
+    description: Threshold breach incidents and acknowledgement/resolution workflows
+  - name: Analytics
+    description: Longitudinal performance, pass/fail, and discovery distributions
+  - name: Reports
+    description: Report compilation and CSV/JSON exports
+  - name: Settings
+    description: Non-secret collector defaults
+components:
+  parameters:
+    RangeParam:
+      name: range
+      in: query
+      required: false
+      schema:
+        type: string
+        enum: ["24h", "7d", "30d", "custom"]
+        default: "24h"
+    StartDateParam:
+      name: startDate
+      in: query
+      required: false
+      schema:
+        type: string
+        format: date
+      example: "2026-12-09"
+    EndDateParam:
+      name: endDate
+      in: query
+      required: false
+      schema:
+        type: string
+        format: date
+      example: "2026-12-16"
+  schemas:
+    ApiError:
+      type: object
+      required: [success, error]
+      properties:
+        success:
+          type: boolean
+          const: false
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              example: "VALIDATION_ERROR"
+            message:
+              type: string
+              example: "Invalid request parameters."
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field:
+                    type: string
+                  issue:
+                    type: string
+    PaginationMeta:
+      type: object
+      required: [page, pageSize, totalItems, totalPages]
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+        totalItems:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 1
+    DeviceStatus:
+      type: string
+      enum: ["responding", "degraded", "no-response"]
+    ScanType:
+      type: string
+      enum: ["CIDR", "IP Range", "Single IP"]
+    ScanStatus:
+      type: string
+      enum: ["Queued", "Running", "Paused", "Completed", "Partial", "Cancelled", "Failed"]
+    AlertSeverity:
+      type: string
+      enum: ["Critical", "Warning", "Info"]
+    AlertStatus:
+      type: string
+      enum: ["Open", "Acknowledged", "Resolved"]
+    DeviceSummary:
+      type: object
+      required: [ip, hostname, mac, subnet, status, latencyMs, lastSeen]
+      properties:
+        ip:
+          type: string
+          format: ipv4
+          example: "192.168.1.14"
+        hostname:
+          type: string
+          example: "nas-storage-01.local"
+        mac:
+          type: string
+          example: "D4:5D:64:8A:11:90"
+        subnet:
+          type: string
+          example: "192.168.1.0/24"
+        status:
+          $ref: "#/components/schemas/DeviceStatus"
+        latencyMs:
+          type: ["number", "null"]
+          example: 4.2
+        lastSeen:
+          type: string
+          example: "16:04:11"
+    DeviceDetail:
+      allOf:
+        - $ref: "#/components/schemas/DeviceSummary"
+        - type: object
+          required: [responseHistory, latencyHistory, relatedScans]
+          properties:
+            responseHistory:
+              type: array
+              items:
+                type: boolean
+            latencyHistory:
+              type: array
+              items:
+                type: number
+            relatedScans:
+              type: array
+              items:
+                type: object
+                required: [id, latency, time]
+                properties:
+                  id:
+                    type: string
+                  latency:
+                    type: string
+                  time:
+                    type: string
+    SavedNetwork:
+      type: object
+      required: [id, name, networkAddress, cidr, ipRange, capacity, discovered, lastScan]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        networkAddress:
+          type: string
+          format: ipv4
+        cidr:
+          type: string
+        ipRange:
+          type: string
+        capacity:
+          type: integer
+          minimum: 1
+          maximum: 65534
+        discovered:
+          type: integer
+          minimum: 0
+        lastScan:
+          type: string
+        stale:
+          type: boolean
+    NetworkUpsertRequest:
+      type: object
+      required: [name, cidr]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        cidr:
+          type: string
+          example: "10.20.0.0/24"
+        networkAddress:
+          type: string
+          format: ipv4
+          example: "10.20.0.0"
+        ipRange:
+          type: string
+          example: "10.20.0.1 â€“ 10.20.0.254"
+        capacity:
+          type: integer
+          minimum: 1
+          maximum: 65534
+          default: 254
+    StartScanRequest:
+      type: object
+      required: [target, mode]
+      properties:
+        target:
+          type: string
+          example: "192.168.1.0/24"
+        mode:
+          type: string
+          enum: ["single", "range", "cidr"]
+        timeoutMs:
+          type: integer
+          minimum: 100
+          maximum: 10000
+          default: 1000
+        concurrency:
+          type: integer
+          minimum: 1
+          maximum: 256
+          default: 64
+        ptrLookup:
+          type: boolean
+          default: true
+    ScanHostResult:
+      type: object
+      required: [ip, hostname, status, latencyMs, mac, lastSeen]
+      properties:
+        ip:
+          type: string
+          format: ipv4
+        hostname:
+          type: string
+        status:
+          $ref: "#/components/schemas/DeviceStatus"
+        latencyMs:
+          type: ["number", "null"]
+        mac:
+          type: string
+        lastSeen:
+          type: string
+    ScanRecord:
+      type: object
+      required:
+        - id
+        - fullId
+        - target
+        - type
+        - startTime
+        - completedTime
+        - duration
+        - scannedCount
+        - totalTargets
+        - foundCount
+        - status
+        - configSummary
+        - errors
+        - sampleHosts
+      properties:
+        id:
+          type: string
+        fullId:
+          type: string
+        target:
+          type: string
+        type:
+          $ref: "#/components/schemas/ScanType"
+        startTime:
+          type: string
+        completedTime:
+          type: string
+        duration:
+          type: string
+        scannedCount:
+          type: integer
+        totalTargets:
+          type: integer
+        foundCount:
+          type: integer
+        status:
+          $ref: "#/components/schemas/ScanStatus"
+        configSummary:
+          type: string
+        errors:
+          type: string
+        sampleHosts:
+          type: array
+          items:
+            type: object
+            required: [ip, hostname, latency]
+            properties:
+              ip:
+                type: string
+              hostname:
+                type: string
+              latency:
+                type: string
+    AlertRecord:
+      type: object
+      required: [id, code, severity, description, device, ip, timestamp, relativeTime, status, triggerRule, note]
+      properties:
+        id:
+          type: string
+        code:
+          type: string
+        severity:
+          $ref: "#/components/schemas/AlertSeverity"
+        description:
+          type: string
+        device:
+          type: string
+        ip:
+          type: string
+        timestamp:
+          type: string
+        relativeTime:
+          type: string
+        status:
+          $ref: "#/components/schemas/AlertStatus"
+        triggerRule:
+          type: string
+        note:
+          type: string
+    MonitoringEvent:
+      type: object
+      required: [id, ip, metric, severity, time, message]
+      properties:
+        id:
+          type: string
+        ip:
+          type: string
+        metric:
+          type: string
+        severity:
+          type: string
+          enum: ["danger", "warning", "success"]
+        time:
+          type: string
+        message:
+          type: string
+    MonitorStartRequest:
+      type: object
+      required: [targetGroup, intervalSec]
+      properties:
+        targetGroup:
+          type: string
+          example: "Office Core VLAN (12 hosts)"
+        intervalSec:
+          type: integer
+          enum: [5, 15, 30, 60]
+    ReportRecord:
+      type: object
+      required: [id, name, type, network, generatedAt, status, hostsSummary, avgRtt, availability, rows]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+        network:
+          type: string
+        generatedAt:
+          type: string
+        status:
+          type: string
+          enum: ["Ready"]
+        hostsSummary:
+          type: string
+        avgRtt:
+          type: string
+        availability:
+          type: string
+        rows:
+          type: array
+          items:
+            type: object
+            required: [ip, hostname, avgLatency, tone]
+            properties:
+              ip:
+                type: string
+              hostname:
+                type: string
+              avgLatency:
+                type: string
+              tone:
+                type: string
+                enum: ["normal", "warning"]
+    CreateReportRequest:
+      type: object
+      required: [reportType, targetNetworkId, dateRange, includeDetails]
+      properties:
+        reportType:
+          type: string
+          enum:
+            - "Network Discovery Report"
+            - "Device Inventory Report"
+            - "Scan History Report"
+            - "Availability Report"
+        targetNetworkId:
+          type: string
+          description: "Network ID or 'all'"
+          example: "net-office"
+        dateRange:
+          type: string
+          enum: ["Last 24 Hours", "Last 7 Days", "Last 30 Days"]
+        includeDetails:
+          type: boolean
+          default: true
+    NocSettings:
+      type: object
+      required:
+        - backendUrl
+        - defaultTimeoutMs
+        - defaultConcurrency
+        - ptrLookupDefault
+        - pingIntervalSec
+        - degradedThresholdMs
+      properties:
+        backendUrl:
+          type: string
+          format: uri
+          example: "http://127.0.0.1:8000"
+        defaultTimeoutMs:
+          type: integer
+          minimum: 100
+          maximum: 10000
+          example: 1000
+        defaultConcurrency:
+          type: integer
+          minimum: 1
+          maximum: 256
+          example: 64
+        ptrLookupDefault:
+          type: boolean
+          example: true
+        pingIntervalSec:
+          type: integer
+          minimum: 5
+          maximum: 300
+          example: 15
+        degradedThresholdMs:
+          type: integer
+          minimum: 5
+          maximum: 1000
+          example: 35
+  responses:
+    BadRequest:
+      description: Validation or malformed input error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+    NotFound:
+      description: Requested resource was not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+    Conflict:
+      description: Resource conflict or invalid state transition
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+security: []
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Check API, MongoDB, and scanner readiness
+      security: []
+      responses:
+        "200":
+          description: API and configured dependencies are healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      status:
+                        type: string
+                        enum: ["connected", "connecting", "disconnected", "error"]
+                      version:
+                        type: string
+                      engineName:
+                        type: string
+                      storageEngine:
+                        type: string
+                      uptimeSec:
+                        type: integer
+                      probePool:
+                        type: object
+                        properties:
+                          concurrency:
+                            type: integer
+                          timeoutMs:
+                            type: integer
+                      timestamp:
+                        type: string
+                        format: date-time
+        "503":
+          description: Database or collector engine unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /search:
+    get:
+      tags: [System]
+      summary: Global quick search across devices and saved networks
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: deviceLimit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 4
+            maximum: 20
+        - name: networkLimit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 3
+            maximum: 20
+      responses:
+        "200":
+          description: Matching devices and subnets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      devices:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/DeviceSummary"
+                      networks:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/SavedNetwork"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /dashboard/summary:
+    get:
+      tags: [Dashboard]
+      summary: Get dashboard fleet KPIs, active alerts, recent scans, and key devices
+      responses:
+        "200":
+          description: Dashboard summary payload
+  /dashboard/trends:
+    get:
+      tags: [Dashboard]
+      summary: Get dashboard latency or active-hosts time series
+      parameters:
+        - name: range
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["2h", "12h", "24h"]
+            default: "24h"
+        - name: metric
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["latency", "hosts"]
+            default: "latency"
+      responses:
+        "200":
+          description: Trend series and min/avg/peak aggregates
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /scans:
+    get:
+      tags: [Scans]
+      summary: List scan history archive with KPIs and filters
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: ["All", "Running", "Paused", "Completed", "Partial", "Failed"]
+            default: "All"
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: ["All", "CIDR", "IP Range", "Single IP"]
+            default: "All"
+        - name: date
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: Paginated scan history records and summary KPIs
+        "400":
+          $ref: "#/components/responses/BadRequest"
+    post:
+      tags: [Scans]
+      summary: Start an asynchronous ICMP discovery scan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartScanRequest"
+      responses:
+        "202":
+          description: Scan queued and started
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /scans/{scanId}:
+    get:
+      tags: [Scans]
+      summary: Get live scan progress or archived scan details and host results
+      parameters:
+        - name: scanId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: ["ip_asc", "ip_desc"]
+            default: "ip_asc"
+      responses:
+        "200":
+          description: Scan telemetry and host result rows
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /scans/{scanId}/pause:
+    post:
+      tags: [Scans]
+      summary: Pause a running ICMP scan
+      parameters:
+        - name: scanId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Scan paused
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /scans/{scanId}/resume:
+    post:
+      tags: [Scans]
+      summary: Resume a paused ICMP scan
+      parameters:
+        - name: scanId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Scan resumed
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /scans/{scanId}/cancel:
+    post:
+      tags: [Scans]
+      summary: Cancel a running or paused ICMP scan
+      parameters:
+        - name: scanId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Scan cancelled
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /scans/{scanId}/export:
+    get:
+      tags: [Scans]
+      summary: Export scan host results as CSV or JSON
+      parameters:
+        - name: scanId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: ["csv", "json"]
+            default: "csv"
+        - name: q
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Downloadable CSV or JSON scan export
+          content:
+            text/csv:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScanRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /devices:
+    get:
+      tags: [Devices]
+      summary: List discovered endpoints with KPI counts, filtering, IP sorting, and pagination
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: ["all", "responding", "degraded", "no-response"]
+            default: "all"
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: subnet
+          in: query
+          schema:
+            type: string
+        - name: sortDir
+          in: query
+          schema:
+            type: string
+            enum: ["asc", "desc"]
+            default: "asc"
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 8
+      responses:
+        "200":
+          description: Paginated device inventory
+  /devices/{ip}:
+    get:
+      tags: [Devices]
+      summary: Get single device inspector telemetry (12-probe matrix, sparkline, related scans)
+      parameters:
+        - name: ip
+          in: path
+          required: true
+          schema:
+            type: string
+            format: ipv4
+      responses:
+        "200":
+          description: Device inspector details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: "#/components/schemas/DeviceDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /devices/{ip}/ping:
+    post:
+      tags: [Devices]
+      summary: Execute immediate single-host ICMP echo probe
+      parameters:
+        - name: ip
+          in: path
+          required: true
+          schema:
+            type: string
+            format: ipv4
+      responses:
+        "200":
+          description: Probe completed
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /networks:
+    get:
+      tags: [Networks]
+      summary: List managed subnets and utilization summary KPIs
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Managed subnets list
+    post:
+      tags: [Networks]
+      summary: Create a new managed subnet profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NetworkUpsertRequest"
+      responses:
+        "201":
+          description: Subnet profile created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: "#/components/schemas/SavedNetwork"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /networks/{id}:
+    put:
+      tags: [Networks]
+      summary: Update an existing managed subnet profile
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NetworkUpsertRequest"
+      responses:
+        "200":
+          description: Subnet profile updated
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [Networks]
+      summary: Delete a managed subnet profile
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Subnet deleted
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /topology:
+    get:
+      tags: [Topology]
+      summary: Get gateway metadata and mapped host nodes for a subnet
+      parameters:
+        - name: subnet
+          in: query
+          required: false
+          schema:
+            type: string
+          example: "192.168.1.0/24"
+      responses:
+        "200":
+          description: Topology graph data
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /monitor/status:
+    get:
+      tags: [Monitor]
+      summary: Get continuous live monitor status, RTT waveform, and monitored devices
+      responses:
+        "200":
+          description: Live monitor state snapshot
+        "503":
+          description: Collector disconnected
+  /monitor/start:
+    post:
+      tags: [Monitor]
+      summary: Start continuous ICMP monitoring loop
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MonitorStartRequest"
+      responses:
+        "200":
+          description: Continuous monitoring started
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /monitor/stop:
+    post:
+      tags: [Monitor]
+      summary: Stop continuous ICMP monitoring loop
+      responses:
+        "200":
+          description: Continuous monitoring stopped
+  /monitor/events:
+    get:
+      tags: [Monitor]
+      summary: List recent threshold transition and recovery events
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 12
+            maximum: 50
+      responses:
+        "200":
+          description: Monitoring event stream
+  /availability/summary:
+    get:
+      tags: [Availability]
+      summary: Get availability SLA KPIs, 2-hour interval outcomes, and latency baseline
+      parameters:
+        - $ref: "#/components/parameters/RangeParam"
+        - $ref: "#/components/parameters/StartDateParam"
+        - $ref: "#/components/parameters/EndDateParam"
+      responses:
+        "200":
+          description: Availability telemetry summary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /availability/devices:
+    get:
+      tags: [Availability]
+      summary: Get per-device uptime check breakdown
+      parameters:
+        - $ref: "#/components/parameters/RangeParam"
+        - $ref: "#/components/parameters/StartDateParam"
+        - $ref: "#/components/parameters/EndDateParam"
+      responses:
+        "200":
+          description: Device availability records
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /alerts:
+    get:
+      tags: [Alerts]
+      summary: List threshold alerts with summary counts and filters
+      parameters:
+        - name: tab
+          in: query
+          schema:
+            type: string
+            enum: ["All", "Critical", "Warning", "Info", "Acknowledged", "Resolved"]
+            default: "All"
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: date
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Alert list and summary KPIs
+  /alerts/{id}:
+    get:
+      tags: [Alerts]
+      summary: Get single alert inspector details
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Alert detail
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: "#/components/schemas/AlertRecord"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /alerts/{id}/acknowledge:
+    patch:
+      tags: [Alerts]
+      summary: Acknowledge an open alert
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Alert acknowledged
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /alerts/{id}/resolve:
+    patch:
+      tags: [Alerts]
+      summary: Resolve an open or acknowledged alert
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Alert resolved
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /analytics:
+    get:
+      tags: [Analytics]
+      summary: Get longitudinal analytics KPIs and 4 chart datasets
+      parameters:
+        - $ref: "#/components/parameters/RangeParam"
+        - $ref: "#/components/parameters/StartDateParam"
+        - $ref: "#/components/parameters/EndDateParam"
+      responses:
+        "200":
+          description: Analytics KPIs and series
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /reports:
+    get:
+      tags: [Reports]
+      summary: List compiled reports
+      responses:
+        "200":
+          description: List of generated reports
+    post:
+      tags: [Reports]
+      summary: Compile and persist a new report snapshot
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateReportRequest"
+      responses:
+        "201":
+          description: Report generated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: "#/components/schemas/ReportRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /reports/{id}:
+    get:
+      tags: [Reports]
+      summary: Get report preview summary and host rows
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Report preview record
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /reports/{id}/export:
+    get:
+      tags: [Reports]
+      summary: Export compiled report as CSV or JSON
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: ["csv", "json"]
+            default: "csv"
+      responses:
+        "200":
+          description: Downloadable report file
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /settings:
+    get:
+      tags: [Settings]
+      summary: Get collector URL, probe defaults, and monitoring thresholds
+      responses:
+        "200":
+          description: Current system settings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: "#/components/schemas/NocSettings"
+    put:
+      tags: [Settings]
+      summary: Save collector URL, probe defaults, and monitoring thresholds
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NocSettings"
+      responses:
+        "200":
+          description: Settings saved
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /settings/reset:
+    post:
+      tags: [Settings]
+      summary: Prototype sample reset (must preserve real user data)
+      responses:
+        "200":
+          description: Reset behavior is not approved for real user data
+
+
+
+
+

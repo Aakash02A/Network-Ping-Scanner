@@ -1,0 +1,21 @@
+# Local environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# JavaScript build output and installed packages
+node_modules/
+dist/
+build/
+coverage/
+
+# Python local environments and bytecode
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Logs and OS metadata
+*.log
+.DS_Store
+Thumbs.db
