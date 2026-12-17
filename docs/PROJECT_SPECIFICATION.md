@@ -1,123 +1,70 @@
-# Network Ping Scanner — Project Specification
+﻿# Network Ping Scanner — Project Specification
 
-**Status:** Product requirements for an application under development. Requirements in this document do not imply implementation is complete.
+**Status:** Requirements for a product under development; they do not imply implementation is complete.
 
-## 1. Purpose and users
+## 1. Purpose and boundaries
 
-Network Ping Scanner is a local network discovery and monitoring application for people who administer or have permission to assess a home, lab, or organizational network. A browser-based React interface is hosted on Vercel; a Python backend runs locally on the user's computer, where it can reach the network. Local data is stored in SQLite.
+Build a local network discovery and monitoring application for people authorized to assess home, lab, or organizational networks. The frontend is React + TypeScript + Vite and is planned for Vercel static hosting. Python + FastAPI runs locally on the user's machine and performs probes. MongoDB is the selected persistence technology; local vs remote MongoDB operation remains unresolved, and no hosted database is assumed. Vercel does not execute scans or host the backend/database.
 
-The application is not a hosted scanning service. Vercel does not execute scans and there is no cloud backend, cloud database, multi-tenant SaaS, cloud agent, or cloud synchronization in the initial architecture.
+No cloud scanning, hosted backend, synchronization, agents, multi-tenant SaaS, microservices, or mandatory account features are in scope absent a new decision.
 
-## 2. Goals and initial scope
+## 2. Initial goals
 
-- Discover hosts that reply to ICMP probes on authorized IPv4 targets.
-- Accept one IPv4 address, a bounded inclusive IP range, or a CIDR subnet.
-- Show honest status, progress, and latency observations.
-- Retain local scan history and device observations in SQLite.
-- Provide a professional NOC-style dashboard and useful views over actual collected data.
-- Keep the first implementation realistic: build local scanning and persistence before expanding monitoring, analytics, and reporting.
+- Discover hosts that respond to ICMP over authorized IPv4 targets.
+- Accept one IPv4 address, bounded inclusive range, or CIDR.
+- Show honest status, progress, latency observations, and errors.
+- Persist scan history and observed devices in MongoDB.
+- Preserve the existing 12 NOC page areas: Dashboard, Network Scanner, Devices, Networks, Topology, Live Monitor, Availability, Alerts, Scan History, Analytics, Reports, Settings.
+- Build safe scanning and persistence before monitoring and derived analytics.
 
-Out of scope for initial architecture: user accounts, tenant management, cloud scan execution, cloud infrastructure for the scanner, agent registration/management, agent-to-cloud communication, cloud synchronization, distributed scanning, and microservices.
+## 3. Technology
 
-## 3. Technology decisions
-
-| Area | Technology |
+| Area | Selection |
 |---|---|
-| Frontend | React + TypeScript |
-| Build tool | Vite |
-| Styling | Tailwind CSS |
-| Backend | Python + FastAPI + Pydantic |
-| Scan execution | Python asyncio |
-| Local database | SQLite |
-| Charts | Recharts |
-| Frontend hosting | Vercel |
+| Frontend | React + TypeScript, Vite, Tailwind CSS |
+| Backend | Python + FastAPI + Pydantic + Uvicorn |
+| Scan execution | Python asyncio with bounded work |
+| Persistence | MongoDB; deployment mode to be decided |
+| Hosting | Vercel frontend only, planned |
 
-## 4. Component responsibilities
+## 4. Responsibilities
 
-### Frontend
-
-Provide the monitoring dashboard, scan configuration and controls, discovered device and network views, scan progress, latency and availability displays, alerts, history, analytics, reports, and settings as implemented. Communicate with the backend through typed HTTP APIs and, if needed, a documented local progress channel. Every displayed metric must derive from actual observations and clearly indicate insufficient or missing data.
-
-### Backend
-
-Run locally on the user's computer. Expose REST APIs through FastAPI, validate and authorize local operations, orchestrate scan and monitoring work, manage device and scan history, and access SQLite. Keep API routes thin and scanner/persistence boundaries clear.
-
-### Scanner
-
-Perform ICMP-based IPv4 discovery. Support an individual address, an explicit address range, and a CIDR subnet. Track response state and measured latency, use bounded concurrency and probe timeouts, reject invalid or excessive targets, and handle cancellation and execution errors safely. Scanner logic must not depend on React, Vercel, or SQLite.
-
-### Database
-
-Use SQLite as local persistent storage for discovered devices, scan history/results, monitoring measurements, and relevant application settings. Define schema evolution and retention behavior. No cloud database is required.
-
-### Vercel
-
-Host and serve the frontend only. Vercel does not run scans, host the local Python backend, or store the application's scan database.
+Frontend provides presentation and typed API access; it does not scan or own persistent domain truth. The backend validates/authorizes local operations, orchestrates scans/monitoring, and owns persistence through repositories. Scanner logic is independent of React and MongoDB. MongoDB collections/document boundaries follow access patterns and volume, not SQL table imitation. See the architecture proposal and `backend/DATABASE_SCHEMA.md`.
 
 ## 5. Functional requirements
 
 ### Scanning
 
-- Accept IPv4 literals, valid IPv4 CIDRs, and explicit inclusive IPv4 ranges.
-- Validate targets and enforce configured maximum target count, timeout, worker concurrency, and simultaneous scan limits.
-- Avoid unbounded target lists, task creation, queues, or result streams.
-- Report `RESPONDING`, `NO_RESPONSE`, `PROBE_ERROR`, and `INVALID_TARGET` distinctly. A no-response outcome is not proof a host is offline.
-- Capture latency only when supported by the probe result; do not invent values.
-- Show scan lifecycle and progress honestly, including cancellation and failure.
-- Never accept arbitrary shell commands or executable paths from the frontend.
+Accept IPv4 literals, valid IPv4 CIDRs, and inclusive ranges. Validate server-side and enforce target, timeout, concurrency, simultaneous-scan, request, and result limits. Do not create unbounded task lists/queues. Distinguish `RESPONDING`, `NO_RESPONSE`, `PROBE_ERROR`, `INVALID_TARGET`; no response is not proof offline. Keep scan lifecycle separate from host outcome. Record latency only when measured. Handle cancellation and OS-specific probe errors; never accept shell commands or executable paths from the UI.
 
-### Devices, networks, and history
+### Devices, networks, and scan history
 
-- Store discovered address and available observations without claiming unsupported device identity.
-- Associate results with the scan and timestamp that produced them.
-- Provide searchable/filterable device, network, and scan-history views when backed by stored data.
-- Bound result reads and paginate larger collections.
+Store only observed device attributes, scan summaries, and per-target outcomes with UTC timestamps. Support the frontend's discovery, device, network profile, filtering/search, scan history, pagination, and export needs as implemented. Avoid implying unsupported identity or topology.
 
-### Monitoring and derived views
+### Monitoring and derived features
 
-- Continuous monitoring, availability, alerts, analytics, reports, and topology are staged features.
-- Store timestamped measurements and define retention before enabling continuous monitoring.
-- Calculate availability only from an explicit measurement window and disclose inadequate samples.
-- Show topology relationships only when collected data supports them; do not invent links or metrics.
+Continuous monitoring, availability, alerts, analytics, reports, and topology are staged. Define scheduler bounds, restart semantics, sample retention, missing-data treatment, and alert transition rules before claiming these functions. Derived displays must use recorded observations and disclose inadequate data.
 
-### User interface
+## 6. API and UI contract
 
-Maintain a professional NOC-style dashboard. Relevant pages are Dashboard, Network Scanner, Devices, Networks, Topology, Live Monitor, Availability, Alerts, Scan History, Analytics, Reports, and Settings. Agent management, cloud synchronization, tenant management, and account management screens are excluded. Pages and controls must not be presented as functional until connected to implemented behavior.
+Use REST under `/api`, JSON request/response models, consistent success/error envelopes, bounded pagination and filters, stable IDs, and UTC ISO-8601 timestamps. FastAPI OpenAPI becomes the implementation source of truth. Keep the current endpoint map as a UI needs inventory and validate every interaction against source before implementation. Existing frontend controls must not be removed; unimplemented states should be clearly unavailable/loading/empty/error rather than fake live data.
 
-## 6. Browser-to-local backend requirements
+## 7. Localhost security and hosting
 
-When the UI is served from Vercel, browser code must connect to the user's local backend. This depends on browser behavior and policy: HTTPS-to-localhost is not automatically supported uniformly, and mixed-content handling, CORS, Private Network Access preflights, browser prompts, and local network permissions can vary.
+The user runs the backend on the same machine as the browser. Bind loopback only by default. Allow exact configured development and production origins; validate Host/Origin and supported CORS/PNA preflights; protect state-changing calls from CSRF, DNS rebinding and host-header abuse. CORS is not authentication. Do not embed broad secrets in Vercel assets or expose unauthenticated API to LAN. HTTPS-to-localhost behavior is browser-specific; verify a supported path and provide a reviewed local frontend fallback if needed. Vercel previews should not be implicitly trusted.
 
-The implementation must:
+## 8. Authentication
 
-- Bind the backend to loopback by default; do not require public or LAN exposure.
-- Configure exact allowed frontend origins rather than wildcard CORS.
-- Validate `Origin` and `Host` as appropriate and reject untrusted origins/hosts.
-- Handle CORS and Private Network Access preflight behavior explicitly where supported.
-- Validate request methods, content types, payload sizes, scan targets, and rate/resource limits.
-- Protect state-changing endpoints from cross-site request forgery and DNS rebinding/host-header abuse.
-- Avoid broad reusable secrets in browser code and never treat CORS as authentication.
-- Document browser support and provide a reviewed fallback if hosted-origin access is blocked. Local frontend hosting is a possible fallback, not yet a fixed implementation decision.
+The current frontend has no login, registration, profile, or user-management UI, and the intended service is local single-user/loopback. Login/JWT/RBAC is not an initial requirement. Revisit authentication or another local access mechanism if deployment becomes remotely reachable or product requirements change; origin checks alone are not authentication.
 
-The user must start the local backend on the machine running the browser. The backend can reach only networks available to that machine.
+## 9. Non-functional requirements and limitations
 
-## 7. Non-functional requirements
+Security: explicit authorized targets, safe validation, loopback default, bounded work, no arbitrary commands. Reliability: distinguish probe failure from no response and handle missing utilities/cancellation. Privacy: local storage by default; no implicit transfer to cloud. Maintainability: separate UI, API, services, scanner and persistence.
 
-- **Security:** Explicitly authorized scanning, safe target validation, loopback-only service by default, origin checks, bounded operations, no arbitrary command execution.
-- **Reliability:** Distinguish no reply from probe failure; handle timeouts, missing utilities, cancellation, and platform differences.
-- **Performance:** Bound concurrency and memory; use pagination for persisted results.
-- **Privacy:** Keep scan and device data in the local SQLite database by default; no implicit cloud transfer.
-- **Maintainability:** Keep presentation, API/business logic, scan execution, and persistence responsibilities separated without introducing unnecessary services.
-- **Usability:** Responsive interface with loading, empty, error, and success states.
+ICMP results are limited by routing/firewalls/host policies. Ping success does not establish service availability. Supported OS/browser matrix, scan limits, MongoDB install/deployment, retention, backup, and recovery policies remain unresolved.
 
-## 8. Limitations and open questions
+## 10. Definition of done
 
-- ICMP discovery sees only responses from targets reachable under local routing, firewall, VLAN, Wi-Fi, and host policies. Silence is not proof of offline state; ping success does not establish service availability.
-- System ping options, output, permissions, and latency formats vary by operating system. Supported operating systems and adapters must be established and tested.
-- A Vercel-hosted HTTPS page may not be able to reach localhost consistently across browser versions. A secure and supported connection path must be validated before claiming hosted-frontend scanning works.
-- Maximum target count, concurrency, monitoring frequency, retention defaults, and backup/export policy remain to be set through implementation and operational review.
-- Whether Vercel preview deployments are allowed to connect to a developer's local backend should be decided alongside exact-origin policy.
+Release requires real API integration, validated scans on supported systems, durable MongoDB history, honest statuses, safe browser-to-local access, observed-data-only metrics, relevant tests, and documented setup/limitations. Milestones may deliver less and must state that accurately.
 
-## 9. Definition of done
-
-The product is ready for release only when the frontend uses real local APIs, validated scans execute on supported systems, results and history persist in SQLite, error and no-response states remain distinct, browser-to-local access has documented and tested security behavior, displayed metrics derive from actual data, relevant tests pass, and setup/limitations are documented. Individual milestones may deliver a smaller subset and must identify it accurately.
+\n

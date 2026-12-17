@@ -1,41 +1,31 @@
-# Existing Repository Analysis
+﻿# Existing Repository Analysis
 
-**Purpose:** Record the repository state observed during documentation review. This is an inventory, not a statement that planned application functionality exists.
+**Purpose:** Current repository inventory, not a claim that planned behavior is implemented.
 
-## Current checkout
+## Checkout status
 
-- Top-level entries include `frontend/`, `backend/`, `database/`, `scripts/`, `docs/`, `README.md`, `.gitignore`, and `AGENTS.md`.
-- The currently present documentation includes the project specification, architecture proposal, technical decisions, rebuild roadmap, and this analysis.
-- `docs/UI_UX_SPECIFICATION.md` is not present. The NOC-style dashboard direction and required page list are now captured in `PROJECT_SPECIFICATION.md` until a dedicated UI/UX document is created.
-- No application source or package manifests were found during this documentation review. Do not infer that the intended folders contain a working frontend or backend.
-- The working tree already had user changes before this documentation task: `README.md` modified, `async_ping_scanner.py` and `networkscanner.py` deleted, and `AGENTS.md`, `.gitignore`, and `docs/` untracked. These pre-existing application-file changes were preserved; no source files were modified by this task.
-
-## Prior scanner notes
-
-Earlier repository notes described three Python prototypes. Their recorded behavior is retained here only as historical context; the scripts are absent from the current working tree and are not treated as dependencies.
-
-- A command-line prototype reportedly accepted CIDR, explicit IPv4 ranges, and individual addresses, expanded targets into a list, and used a worker pool around the system `ping` utility. The useful ideas were `ipaddress` parsing, bounded workers, structured results, optional reverse DNS, and CSV/JSON output. Concerns included unbounded target/future materialization, loose limit validation, platform-specific output parsing, and treating failures as offline.
-- An asyncio prototype reportedly created a ping task per target and repeatedly refreshed results. It illustrated asynchronous subprocess use but did not bound task creation, and had weak error/cancellation handling.
-- A simple prototype reportedly scanned hard-coded targets sequentially using `os.system`, had platform-specific redirection, and started work on import. Those patterns should not be reused.
-
-These are historical observations rather than verification against files currently present. Scanner implementation should be designed and tested anew against the current requirements.
+- Root includes `frontend/`, `docs/`, `AGENTS.md`, `README.md`, and project metadata. Directories `backend/`, `database/`, `scripts/`, `agents/`, and `DESIGN/` were present but empty during readiness inspection; `deployment/` was absent.
+- `frontend/` contains a React/TypeScript/Vite NOC UI with 12 page views, shared components, mock data, design HTML, and six draft backend specification artifacts.
+- There is no backend application or frontend HTTP API client. The pages use mock/local state and simulated behavior. See `PROJECT_READINESS_REPORT.md` for details.
+- Existing scanner prototypes were previously described in historical notes but are not present in this checkout; do not treat them as dependencies.
 
 ## Current architecture direction
 
-The approved documentation direction is a local Python/FastAPI backend that executes bounded ICMP scanning, local SQLite persistence, and a React + TypeScript frontend hosted on Vercel. The browser must reach a backend running on the same computer for scanning; browser security policies may limit that path. Vercel does not run scans, host the backend, or host the SQLite database.
+The selected direction is React + TypeScript + Vite, Python + FastAPI, and MongoDB, with the backend running on the user's computer and Vercel planned for static frontend hosting only. MongoDB's local deployment mode and supported browser-to-local connection path remain unresolved. There is no cloud scanning/API requirement.
 
-Prior documents proposed MongoDB, hosted APIs, cloud scans, SaaS accounts, local cloud agents, and synchronization. Those proposals are superseded and must not be used as current requirements.
+## Retained requirements
 
-## Retained scanner requirements
-
-- Validate IPv4 literal, CIDR, and explicit range targets and enforce target caps.
-- Bound asyncio work, concurrency, timeouts, and result delivery.
+- Validate IPv4 literal, CIDR, and inclusive range targets and enforce target caps.
+- Bound async work, concurrency, timeouts, queues, progress, and result delivery.
 - Handle platform-specific ping behavior and cancellation.
-- Distinguish responding, no response, probe error, and invalid target.
-- Treat reverse DNS as optional enrichment if introduced; it is not device identity.
-- Do not infer that ICMP silence means a device is offline.
-- Store only observed data; do not fabricate device attributes, metrics, or topology relationships.
+- Distinguish responding, no response, probe error, and invalid target. ICMP silence is not proof of offline state.
+- Optional reverse DNS is enrichment, not identity; do not invent MAC/vendor/device/topology data.
+- Persist only observed data; use bounded reads and explicit retention for monitoring.
 
-## Scope and confidence
+## Documentation status
 
-This documentation review did not restore deleted scripts, add application files, or test application behavior. The current product structure and technical decisions are documented as intended architecture. Supported operating systems, browser compatibility for the hosted-to-local connection, scan limits, and retention values remain open and should be resolved through implementation evidence.
+The six backend specification documents were originally authored around Node/Express/PostgreSQL/Prisma and have now been aligned to FastAPI/MongoDB. The frontend requirements and route/action inventory remain useful, but endpoint behavior remains proposed until the frontend API client and backend exist. Login/authentication is not part of the current product UI and should not be built without a new requirement.
+
+Supported operating systems, scan limits, MongoDB deployment/backup/retention, local API access strategy, and monitoring semantics remain decisions for implementation evidence and product review.
+
+\n

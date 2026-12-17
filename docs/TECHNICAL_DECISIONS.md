@@ -1,61 +1,45 @@
-# Technical Decisions
+﻿# Technical Decisions
 
-**Status:** Architecture decisions for the initial product. Supported operating systems, browser compatibility, limits, and some implementation details remain open as listed below.
+**Status:** Initial architecture selections; unresolved operational choices are listed below.
 
 ## Decision summary
 
-| Area | Decision | Reason |
+| Area | Decision | Rationale |
 |---|---|---|
-| Frontend | React + TypeScript | Component-based UI with typed API contracts for the dashboard and scan workflows. |
-| Build | Vite | Frontend build and development server for a static client deployable to Vercel. |
-| Styling | Tailwind CSS | Consistent responsive styling within the React application. |
-| Backend | Python + FastAPI | Python supports scanner work; FastAPI provides typed REST APIs and validation. |
-| Scan concurrency | Python asyncio | Coordinate bounded asynchronous probes, timeouts, progress, and cancellation. |
-| Database | SQLite | Local persistent storage without requiring a separately installed database service or cloud connection. |
-| Charts | Recharts | React chart components when sufficient real time-series data exists. |
-| Frontend hosting | Vercel | Serves the built frontend; it does not run the local scanner or backend. |
+| Frontend | React + TypeScript | Existing typed UI |
+| Build | Vite | Static frontend workflow |
+| Backend | Python + FastAPI | Local service, request validation, generated OpenAPI |
+| Async scan work | Python asyncio | Bounded I/O concurrency and cancellation |
+| Persistence | MongoDB | Selected document database for local application data |
+| Hosting | Vercel frontend only, planned | Static UI hosting; no local scan execution |
 
-## Frontend: React and TypeScript
+## Backend and scanning
 
-React supports focused reusable views for dashboard, scanner, devices, history, and related pages. TypeScript helps keep request and response shapes aligned with the local API. The trade-off is a separate JavaScript toolchain and build output. Keep dependencies limited and do not build charts or pages around fabricated data.
+FastAPI/Pydantic define the HTTP boundary and validation; thin routers call services. Asyncio manages bounded I/O. Probe execution must use a tested platform-aware adapter and must not accept arbitrary commands. Scanner outcomes distinguish response, no response, probe error, and invalid input. A no-response result is not an offline determination.
 
-Vite produces the static frontend bundle and provides a local development workflow. Its development server does not replace the Python backend.
+## MongoDB
 
-Tailwind CSS provides utility-based responsive styling and supports a consistent interface. Shared design tokens/components should prevent scattered inconsistent styles.
+MongoDB is selected. Model access patterns directly: separate scan metadata from per-host results and high-volume timestamped probe samples; embed only bounded configuration/snapshot data. Use unique and compound indexes, UTC BSON dates, bounded cursor/pagination, versioned document shapes, and explicit retention/backup procedures. Avoid unbounded arrays, giant scan documents, and unbounded monitoring history. MongoDB deployment mode is not settled: do not assume Atlas or another cloud dependency; decide installation/local service/container and recovery behavior before backend setup is finalized.
 
-## Backend: FastAPI and Python asyncio
+This replaces the previous SQLite decision. The trade-off is that MongoDB adds service installation/configuration and a URI/credential surface compared with an embedded database. The product must clearly handle database unavailable states and preserve user data through upgrades.
 
-FastAPI is selected for a local REST API with request validation and generated OpenAPI documentation. Pydantic models validate API payload structure, while service logic must additionally enforce target and resource policy.
+## Vercel and localhost
 
-Asyncio is selected to manage concurrent I/O-bound probe operations and scan lifecycle. Concurrency must be bounded; creating one task per arbitrarily large target list is not acceptable. System ping behavior is platform-dependent, so implementation may use asyncio subprocesses or a bounded adapter after testing supported operating systems. Asyncio does not itself make OS ping behavior portable.
+Vercel serves static frontend assets, not FastAPI or MongoDB. The browser must reach the local service. HTTPS/mixed-content behavior, CORS, Private Network Access, permission prompts, and browser versions can block or alter localhost requests. Validate supported browsers. Require loopback bind, exact origin allowlists, Host/Origin checks, safe preflights, CSRF/DNS-rebinding defenses, and resource limits. CORS is not auth. Use local frontend serving as a possible reviewed fallback if hosted access is not reliable.
 
-## SQLite local persistence
+## Authentication
 
-SQLite is selected because the first product is local, needs durable history, and should not require users to install and manage a database server. It keeps data on the user's computer and works without a cloud account or network database.
+No login/authentication feature is selected: the current UI has no login screens, and the product is a local single-user tool. This does not remove the need for local API security. Reassess if LAN/remote access, multi-user operation, or other new requirements arise; do not add JWT/session machinery speculatively.
 
-Trade-offs include single-machine data ownership, file backup/migration responsibilities, SQLite write-concurrency limits, and the need to manage schema changes carefully. Define retention for ongoing monitoring data and use bounded queries. If future requirements demand shared concurrent storage or remote multi-user access, treat that as a new architecture decision rather than silently replacing SQLite.
+## Deferred choices
 
-## Vercel frontend hosting
+- MongoDB operating mode, supported versions, backup/restore and data directory policy.
+- Python version and dependency manifest/tooling.
+- Supported OSes and exact ping driver/permissions.
+- Target, concurrency, timeout, rate, and simultaneous-scan limits.
+- Scan lifecycle durability/recovery and polling interval.
+- Monitoring restart behavior, retention and alert semantics.
+- Exact local-origin strategy and browser support for Vercel HTTPS to localhost.
+- Whether a local frontend fallback is required.
 
-Vercel serves the static React frontend and supports frontend deployment. It is not a suitable execution location for scanning a user's private LAN, does not host this local Python backend, and is not the database host. The user's browser must connect to a backend running on the same computer.
-
-The key limitation is browser-to-localhost security: HTTPS/mixed-content behavior, CORS, Private Network Access, permission prompts, and supported browser versions can affect access. This must be tested and documented. Exact origin allowlists and loopback binding are required; CORS is not a substitute for access control. Local frontend serving may be considered if hosted-origin access proves inconsistent, but is not yet selected.
-
-## Scanner behavior and data integrity
-
-- Scan ICMP targets only with explicit authorization, strict input validation, configured target caps, bounded concurrency, and timeouts.
-- Distinguish a response, no response, probe execution error, and invalid target. ICMP silence does not establish that a device is offline.
-- Measure and store only values actually returned by the probe. Availability and trends require timestamped observations and a disclosed time window/sample basis.
-- Avoid claiming device type, vendor, service availability, or topology relationships without reliable evidence.
-
-## Deferred technical choices
-
-- Supported first-release operating systems and their exact ping adapters/options.
-- Maximum scan range, concurrency, rate, and monitoring interval defaults.
-- REST polling versus WebSocket/SSE for progress; begin with the simplest mechanism that meets demonstrated needs.
-- Exact SQLite migration library/schema mechanism and retention defaults.
-- Browser compatibility matrix and local-backend access flow for Vercel-hosted pages.
-- Whether local frontend serving should be provided as a fallback.
-- Authentication/local access-control mechanism if the backend is ever exposed beyond loopback.
-
-No deferred choice authorizes cloud scanning, cloud databases, agent infrastructure, or SaaS features.
+No deferred choice implies cloud scanning, cloud database, agents, or SaaS.

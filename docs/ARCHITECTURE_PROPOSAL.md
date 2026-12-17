@@ -1,93 +1,71 @@
-# Architecture Proposal
+﻿# Architecture Proposal
 
 ## Decision
 
-Build a local-first modular application with a React + TypeScript frontend hosted on Vercel and a Python + FastAPI backend running on the user's computer. The backend owns scan execution and local SQLite persistence. Vercel serves static frontend assets only. Do not introduce cloud scanning infrastructure, a cloud database, agents, synchronization, accounts, multi-tenancy, or microservices into the initial architecture.
+Build a local-first modular application with a React + TypeScript frontend (Vite, planned Vercel static hosting), a Python + FastAPI backend running on the user's computer, and MongoDB persistence. Vercel serves static assets only. The backend performs scans locally. MongoDB deployment mode (local service/container vs explicitly configured remote instance) remains an operational decision; no cloud service is assumed.
 
-## System diagram
+## System
 
 ```mermaid
 flowchart LR
-    U[User browser]
-    V[Vercel-hosted React frontend\nTypeScript / Vite / Tailwind]
-    B[Local FastAPI backend\nloopback by default]
-    S[Asyncio scanner\nbounded ICMP probes]
-    D[(Local SQLite database)]
-    N[Authorized reachable IPv4 targets]
-    U --> V
-    V -->|Browser request to localhost\nCORS / origin / PNA constraints| B
-    B --> S
-    S --> N
-    B <--> D
+  U[User browser] --> V[Vercel React frontend]
+  V -->|browser-mediated localhost request; origin/PNA policy| B[Loopback FastAPI backend]
+  B --> S[Bounded asyncio scanner]
+  S --> N[Authorized reachable IPv4 targets]
+  B <--> M[(MongoDB configured for local runtime)]
 ```
 
-The browser does not scan networks directly. For scanning to work through the hosted frontend, the user must have the backend running on the same computer as the browser session, and the browser must permit the request. Vercel cannot reach the user's localhost and does not host or proxy the local service.
+Vercel cannot reach the user's localhost or execute scans. The browser and backend must run on the same computer for local scanning, and browser policy may block the connection.
 
-## Component boundaries
+## Boundaries
 
-### Frontend
+- **Frontend:** Existing 12 NOC views and shared components; typed HTTP API client separated from presentation. Replace sample values only as backend capabilities are connected. All charts and reports must derive from observations.
+- **FastAPI backend:** REST boundary, Pydantic request/response validation, health/configuration, orchestration, and thin route handlers. Business rules live in services.
+- **Scanner:** IPv4 target parsing, limits, bounded async probe scheduling, OS-aware ICMP execution, timeouts and cancellation; independent of UI and MongoDB.
+- **MongoDB data access:** Repository layer manages indexes and versioned document shapes. Query design follows list/detail and history access patterns; no unbounded documents/arrays. Retain and paginate time-series observations.
+- **Vercel:** Frontend assets only. Do not put backend credentials in the bundle or deploy scanner/database there.
 
-React and TypeScript provide the dashboard, scan forms, progress/results, device/network views, monitoring and history views as these are implemented. Vite builds static assets; Tailwind CSS styles the interface; Recharts may render charts based only on real stored observations. API client code is separate from view components and uses typed request/response models. Provide loading, empty, error, and success states. Never use mock data as live measurements.
+## Document model direction
 
-### Local backend
+Use collections for `networks`, `devices`, `scans`, `scan_results`, `probe_samples`, `alerts`, `monitor_sessions`, `monitoring_events`, `reports`, and `system_settings`. Keep scan summaries separate from per-target results and probe samples; the latter are high-volume and queried by device/time. Embed only bounded snapshot/configuration subdocuments. Use unique indexes for network CIDR and device IP, compound indexes for scan/time/status queries, UTC BSON dates, and TTL only after retention is explicitly chosen. Detailed fields/indexes are in `backend/DATABASE_SCHEMA.md`.
 
-FastAPI exposes REST endpoints, validates requests, orchestrates scanning and monitoring, manages history/device records, and mediates access to SQLite. Routes remain thin; service modules hold business logic. The API binds to loopback by default. The backend must not rely on Vercel or a cloud service to perform its core functions.
+## API and data flow
 
-### Scanner
+Use REST under `/api`, JSON envelopes `{success, data}` and `{success:false, error:{code,message,details?}}`, Pydantic models, bounded pagination/filter parameters, stable IDs, and UTC ISO-8601 JSON timestamps. FastAPI-generated OpenAPI is authoritative once implementation begins; `backend/openapi.yaml` is a reviewable draft. Long scans return `202` plus scan ID; status/results are polled with bounded pages. Routes call services, then repositories; scanner never imports database code.
 
-The scanner is a Python module/package within the backend boundary. It validates single IPv4 addresses, ranges, and CIDRs; enforces target and concurrency caps; applies probe timeouts; handles cancellation and platform-specific ICMP execution; and yields structured results. Use bounded asyncio scheduling rather than creating a task for every target. The scanner does not import React, database implementations, or deployment/hosting code.
+## Vercel to local backend security
 
-Per-host states must distinguish `RESPONDING`, `NO_RESPONSE`, `PROBE_ERROR`, and `INVALID_TARGET`. A missing ICMP response is not a determination that a device is offline. Keep scan lifecycle (running, completed, cancelled, failed) distinct from host response state.
+A Vercel HTTPS page calling `http://127.0.0.1` is subject to mixed-content rules, CORS, Private Network Access preflights/permissions, and browser-version behavior. HTTPS-to-localhost is not universally guaranteed. Validate supported browsers before claiming this flow works. Bind only to loopback by default; use exact allowlisted origins; validate Host/Origin and preflights; apply safe methods, content types, payload/scan/rate limits, CSRF and DNS-rebinding/host-header defenses. CORS is not authorization. Do not ship broad bearer credentials in public frontend assets or expose the API to the LAN as a workaround. If the hosted origin cannot securely connect, evaluate a locally served frontend or another reviewed connection flow.
 
-### SQLite data layer
+## Local configuration and startup
 
-SQLite is the local persistent store. It holds explicit records for scans, scan results, discovered devices, monitoring measurements, and relevant settings. Keep schema/migrations and data access in the database/backend boundary. Use transactions where appropriate, UTC timestamps, bounded queries/pagination, and a defined retention policy before continuous monitoring can generate ongoing measurements. No network database service is needed.
+The backend will read validated environment configuration for bind host/port, allowed origins, MongoDB URI/database, scan limits, and retention settings. Keep secrets in an ignored local env file or OS secret store. Bind host defaults to `127.0.0.1`; never use `0.0.0.0` by default. MongoDB connection failure should produce a clear degraded health/error state and must not silently fall back to volatile mock data. Exact versions, installation method, and commands remain open until a backend manifest and supported-platform policy are selected.
 
-### Vercel deployment
-
-Deploy the built frontend to Vercel. Configure its API base behavior without embedding privileged secrets. Do not deploy FastAPI, scan jobs, or SQLite to Vercel. Preview deployments and exact allowed origins must be controlled so arbitrary sites cannot use the local API.
-
-## Browser-to-localhost communication and security
-
-The Vercel page and local backend are different origins. The browser-to-loopback call is a browser-mediated connection and can be affected by HTTPS mixed-content policy, CORS, Private Network Access preflights, local-network permissions/prompts, and browser/version differences. HTTPS-to-localhost is not guaranteed to work automatically in every browser. Validate this path in supported browsers before representing the hosted UI as fully operational.
-
-Backend requirements:
-
-- Bind only to loopback by default; no LAN listener or port forwarding by default.
-- Allow exact, explicitly configured frontend origins; no wildcard CORS with credentials.
-- Validate `Origin` and `Host` and handle supported preflight/PNA requests deliberately.
-- Treat CORS as a browser policy, not as authentication or authorization.
-- Validate methods, content types, payload sizes, target syntax, target counts, concurrency, timeouts, and request rates.
-- Protect state-changing endpoints against cross-site request forgery and DNS rebinding/host-header attacks. Do not rely only on `Origin`, since some non-browser clients can forge it.
-- Use a local access mechanism appropriate to the threat model; do not put broad backend credentials in public frontend assets.
-- Never accept shell commands, command flags, or executable paths from the frontend.
-- If a supported browser cannot safely connect from the Vercel origin, evaluate a local frontend served by the backend or another reviewed connection design. Do not weaken safeguards or expose the API to the LAN as an unreviewed workaround.
-
-## Request and scan flow
-
-1. User opens the frontend and starts the local backend.
-2. Frontend checks backend availability and reports setup, permission, or origin errors clearly.
-3. User submits a target and bounded scan settings.
-4. Backend repeats all validation, applies safety limits, and starts a tracked scan.
-5. Scanner emits bounded progress/results; backend persists records and publishes progress through REST polling or a carefully bounded local event channel.
-6. Frontend renders observed results and can reload durable scan state from SQLite-backed APIs.
-
-## Intended repository layout
+## Intended backend layout
 
 ```text
-Network-Ping-Scanner/
-├── frontend/       # React application
-│   ├── src/
-│   └── package.json
-├── backend/        # Python service
-│   ├── app/
-│   └── requirements.txt
-├── database/       # SQLite schema/initialization support
-├── docs/
-├── scripts/
-├── deployment/     # Local runtime and Vercel frontend configuration
-├── README.md
-└── AGENTS.md
+backend/
+  app/
+    main.py                 # FastAPI app and lifespan
+    api/                    # routers and dependencies
+    core/                   # config, errors, security, logging
+    models/                 # Pydantic wire/document models
+    db/                     # Mongo client, indexes, repositories
+    repositories/            # persistence queries
+    services/               # scan orchestration, devices, reports, monitor
+    scanner/                # target parsing and probe drivers
+  tests/
+  requirements.txt          # or selected Python project manifest
 ```
 
-This is the intended layout, not a statement that all listed paths already exist. Do not create missing paths as part of a documentation-only change.
+Keep this as the intended layout; do not claim these files exist.
+
+## Scanning and monitoring
+
+Scanner states distinguish `RESPONDING`, `NO_RESPONSE`, `PROBE_ERROR`, and `INVALID_TARGET`; lifecycle distinguishes queued/running/completed/partial/cancelled/failed. Enforce target, concurrency, timeout, simultaneous scan, and result limits. Monitoring is a staged backend service with bounded interval/work, persisted timestamped samples, explicit retention and restart behavior. Availability/alerts/analytics are derived from samples with missing data distinguished from failures.
+
+## Out of scope by default
+
+No cloud scanner, hosted backend/database, accounts, login, user management, agents, synchronization, multi-tenancy, or microservices. Authentication is not justified by the current single-user loopback product UI. Reassess access controls if the listener becomes remotely reachable or product requirements change.
+
+\n
