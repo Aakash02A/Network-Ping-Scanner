@@ -1,0 +1,118 @@
+# Network Ping Scanner Backend — Milestone 1
+
+**Status:** Implemented in source, verification pending in this environment. This is a local development API for bounded IPv4 ICMP scans. Jobs and results are held in memory and disappear when the process stops. The frontend is not connected to this API.
+
+## Requirements
+
+- Python 3.11 or newer (uses `StrEnum` and modern type syntax).
+- Windows is the initial target. The probe adapter includes Linux/macOS argument branches, but those platforms have not been validated.
+- The operating system's `ping` executable must be available on `PATH`.
+
+## Install and start on Windows
+
+From PowerShell in the repository root:
+
+```powershell
+cd backend
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+The API binds to loopback by default in these instructions. Open the interactive API docs at <http://127.0.0.1:8000/docs>. In another PowerShell window, change to `backend`, activate the same environment, then run `python -m pytest -q`.
+
+If script activation is restricted by local PowerShell policy, use the interpreter directly:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+## Configuration
+
+Optional environment overrides are read at process startup:
+
+| Variable | Default | Bounds |
+|---|---:|---:|
+| `NPS_DEFAULT_TIMEOUT_MS` | `1000` | 100–10000 |
+| `NPS_MAX_TIMEOUT_MS` | `10000` | 100–30000 |
+| `NPS_DEFAULT_CONCURRENCY` | `32` | 1–128 and no greater than max |
+| `NPS_MAX_CONCURRENCY` | `64` | 1–128 |
+| `NPS_MAX_TARGETS` | `256` | 1–4096 |
+| `NPS_MAX_ACTIVE_SCANS` | `2` | 1–16 |
+
+Each request may choose timeout from 100 ms through the configured maximum and concurrency from 1 through the configured maximum. Values above the configured target cap are rejected before address expansion. The in-memory repository retains at most 100 jobs, evicting the oldest terminal job when full.
+
+## API
+
+### Health
+
+`GET /api/health`
+
+```json
+{
+  "status": "healthy",
+  "service": "network-ping-scanner-backend"
+}
+```
+
+### Create a scan
+
+`POST /api/scans` with JSON body:
+
+```json
+{
+  "target": "192.168.1.0/24",
+  "timeout": 1000,
+  "concurrency": 32
+}
+```
+
+`target` accepts a single IPv4 address, an inclusive `start-end` IPv4 range, or an IPv4 CIDR. CIDR expansion probes usable hosts (network/broadcast excluded for prefix lengths through /30; /31 and /32 use `ipaddress.hosts()` semantics). A successful request returns HTTP 202:
+
+```json
+{
+  "scan_id": "opaque-id",
+  "status": "queued",
+  "total_targets": 254,
+  "start_time": "2026-12-18T12:00:00Z"
+}
+```
+
+Example from PowerShell:
+
+```powershell
+$body = @{ target = '192.168.1.10'; timeout = 1000; concurrency = 8 } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/scans -ContentType 'application/json' -Body $body
+```
+
+### Read status and results
+
+- `GET /api/scans/{scan_id}` returns target, lifecycle status, total/completed/responding counts, start time and completion time.
+- `GET /api/scans/{scan_id}/results` returns `ip_address`, `outcome`, nullable `response_time_ms`, UTC `timestamp`, and nullable error code for each completed target.
+- `POST /api/scans/{scan_id}/cancel` cooperatively cancels queued/in-flight work.
+
+Outcomes are `response`, `no_response`, and `error`. `no_response` means no ICMP echo reply arrived within the probe deadline; it does not prove the host is offline. Probe status is independent of any service/port availability.
+
+Malformed/unsupported targets and bound violations return HTTP 422; unknown scan IDs return 404; active scan limit returns 429. Request validation failures use HTTP 422. No shell command or executable path is accepted from the API.
+
+## Tests
+
+From `backend/` run:
+
+```powershell
+python -m pytest -q
+```
+
+Tests mock the subprocess boundary, so they do not require network access. They cover target parsing and limits, API lifecycle and error responses, and scanner response/no-response/timeout/missing executable/permission handling.
+
+## Limitations
+
+- This milestone is IPv4 ICMP only; no IPv6, TCP, ARP/MAC, PTR, monitoring, alerts, database, or frontend integration.
+- In-memory jobs/results are lost on restart; at most 100 jobs are retained during a process run.
+- A subprocess `ping` is platform/locale dependent. Windows is the intended initial platform; Linux/macOS branches require independent validation. ICMP permissions and routing can differ by OS and environment.
+- The service is intended for local trusted use. Do not expose it to an untrusted LAN or the public internet. Scan only networks you own or have permission to inspect.
+- For direct local use, bind to `127.0.0.1`; deployment networking and container access will be addressed in a later milestone.

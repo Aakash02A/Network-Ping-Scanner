@@ -14,4 +14,4 @@ Vercel may host an optional frontend demonstration. A hosted browser cannot perf
 
 ## Integration status
 
-The backend/API documents are drafts, not implemented endpoints. No Python scanner/backend source or persistent backend scan history exists. MongoDB is not required. SQLite or another local storage mechanism may be considered only if persistent scan history is required and is not currently implemented.
+The new Python/FastAPI Milestone 1 backend source is in `../backend/`; it provides health and bounded IPv4 ICMP scan create/status/results/cancel APIs with in-memory storage. This frontend has no API client and remains sample-data driven; it is not integrated with that backend. No durable scan history exists. MongoDB is not required; a local SQLite store remains a later option if cross-restart history is required.

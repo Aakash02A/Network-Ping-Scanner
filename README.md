@@ -4,7 +4,7 @@ Network Ping Scanner is an open-source, beginner-friendly local network monitori
 
 ## Current implementation status
 
-The frontend UI milestone is complete for 11 pages. The source currently contains 12 page components/routes; the page not counted among the 11 completed pages has not been identified in project notes. The UI uses seeded sample data and simulated interactions; it does not perform real scans or call a backend. Some prototype preferences and sample records are stored in browser `localStorage`. Backend, API integration, Docker deployment, and end-to-end functionality are not implemented or verified.
+The frontend UI milestone is reported complete for 11 pages. Source contains 12 page components/routes; the page not counted in the milestone is not identified. The UI remains seeded with sample data and simulated interactions and is not integrated with the backend. A new Python/FastAPI Milestone 1 backend is implemented in source with health and bounded IPv4 ICMP scan create/status/results/cancel APIs, but it has not been run or verified in this environment. It uses in-memory jobs/results only. Docker deployment and end-to-end functionality remain unimplemented/unverified.
 
 ## Agreed product direction
 
@@ -27,11 +27,12 @@ flowchart LR
   W -. no unrestricted private-LAN scan path .-> N
 ```
 
-Docker Compose will orchestrate only the frontend and Python scanner/backend containers unless implementation evidence requires another service. MongoDB is not required. SQLite or another local storage approach may be considered if persistent scan history is needed, but neither backend persistence nor durable scan history is implemented in this checkout.
+Docker Compose will orchestrate only the frontend and Python scanner/backend containers unless implementation evidence requires another service. MongoDB is not required. The backend blueprint recommends evaluating a local SQLite file if full cross-restart history is required; no database, backend persistence, or durable scan history is implemented in this checkout.
 
 ## Requirements and limitations
 
-- **Planned:** local network scanning and monitoring through the Python engine, with bounded work and truthful probe outcomes.
+- **Implemented in source, runtime verification pending:** local bounded IPv4 ICMP scan jobs through the Python API. Scan jobs/results exist only in memory.
+- **Planned:** recurring monitoring, retained history, alerts, analytics, reports, frontend API integration, and local deployment.
 - **Implemented:** frontend page layouts and prototype interactions backed by sample/local UI state only.
 - **Future consideration:** optional persistent local scan history/settings; optional Vercel frontend demo.
 - No mandatory login, registration, accounts, or cloud database.
@@ -40,8 +41,12 @@ Docker Compose will orchestrate only the frontend and Python scanner/backend con
 
 ## Development and user setup
 
-Development now proceeds locally: run the frontend using the existing React + Vite setup while implementing/testing the Python backend and APIs, then integrate and test the full application locally. The frontend alone can be run for development using the instructions in [frontend README](frontend/README.md), which requires Node.js. This is a developer workflow, not the planned end-user Docker workflow. No complete local backend or Docker run procedure exists yet. Do not use `docker compose up --build` as the end-user startup path.
+Development proceeds locally. Frontend-only instructions are in [frontend README](frontend/README.md); backend setup, API usage, and pytest commands are in [backend README](backend/README.md). The backend instructions require Python 3.11+. The backend and frontend are not integrated. This developer workflow is not the planned end-user Docker workflow. Docker run instructions do not exist yet. Do not use `docker compose up --build` as the end-user startup path.
 
 ## Documentation
 
-- [Frontend/API mapping draft](docs/FRONTEND_API_MAPPING.md)
+- [Frontend page and integration audit](docs/FRONTEND_API_MAPPING.md)
+- [Backend implementation blueprint](docs/BACKEND_IMPLEMENTATION_BLUEPRINT.md) (future milestone scope and architecture)
+- [Scanner source status](docs/SCANNER_CAPABILITY_REPORT.md) (original source permanently unavailable; new engine status)
+- [Persistence decision](docs/DATABASE_SCHEMA.md) (no database implemented; SQLite is a proposal for durable history)
+- [Backend setup and API](backend/README.md)

@@ -13,6 +13,7 @@ coverage/
 .venv/
 venv/
 __pycache__/
+.pytest_cache/
 *.py[cod]
 
 # Logs and OS metadata
