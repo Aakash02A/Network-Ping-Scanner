@@ -1,12 +1,14 @@
 # SQLite schema and persistence
 
-**Status:** SQLite scan history, device inventory, observations, networks, and device-network associations are implemented in backend source. This database does not infer device identity. `hostname`, `mac_address`, and `vendor` remain nullable and are not populated by ICMP.
+**Status:** SQLite scan history, device inventory, networks, device-network associations, and monitoring observation history are implemented in backend source. This database does not infer device identity. `hostname`, `mac_address`, and `vendor` remain nullable and are not populated by ICMP.
 
 ## File and startup
 
 `NETWORK_SCANNER_DATABASE_PATH` selects the SQLite file. If unset, the default is `backend/data/scanner.sqlite3`, resolved from the backend package location. The containing directory is created at FastAPI startup. Each connection enables foreign keys and uses a 10 second SQLite connection timeout; WAL journaling is enabled during scan schema initialization.
 
 Startup initializes the existing `scans` and `scan_results` tables before the additive inventory tables. Initialization uses `CREATE TABLE/INDEX IF NOT EXISTS`, records inventory schema version 1, and checks/adds `devices.last_response_time_ms` and `devices.last_observed_at` if they are missing. It does not drop or rewrite scan history. A restart marks persisted queued/running/cancelling jobs failed with `interrupted_by_restart`; completed probe rows remain. Active asyncio task objects are memory-only.
+
+Monitoring adds an independent `monitoring_schema` version marker (version 1) and creates its tables additively after device inventory initialization. Existing scan, device, and network rows are retained. A process restart changes persisted running monitoring sessions to failed with `last_error=interrupted_by_restart`; observations remain queryable and the session can be started again. Graceful backend shutdown stops active session tasks and records stopped state.
 
 ## Tables and relationships
 
@@ -47,6 +49,14 @@ Each observation includes `observation_id`, device/scan/result foreign keys, `ou
 Joins device and network using a composite `(device_id, network_id)` primary key. It includes nullable `source_scan_id` and `associated_at`. Device/network deletes cascade to the association; scan eviction sets `source_scan_id` null while retaining a previously verified association. The association index starts with `network_id`.
 
 Association is created only for an actual successful result when (1) its IP is inside the already validated scan target and (2) the IP is inside the configured network CIDR. Creating/updating a network rebuilds links from retained successful observations whose source scan target also contains that IP. Overlapping configured CIDRs may each contain a device; no unrelated profile is assigned.
+
+### Monitoring tables
+
+- `monitoring_sessions`: durable session name/configuration (`interval_seconds`, `timeout_ms`, `concurrency`), lifecycle timestamps/status, and restart/scheduler error code. Status is `running`, `stopped`, or `failed`; the asyncio task is process-local.
+- `monitoring_targets`: explicitly selected inventory devices and their IP snapshot, enabled flag, and owning session. Session deletion cascades targets. Device deletion cascades targets.
+- `monitoring_observations`: one real probe record per session/target/IP/cycle, with outcome (`response`, `no_response`, `error`), optional RTT and error code, and UTC observation time. The unique `(cycle_id,session_id,ip_address)` key prevents duplicate processing in a cycle. Session deletion removes its observations; target/device deletion sets historical target/device references null while preserving IP and observation.
+
+Indexes support session/time, device/time, and outcome/time filters. Retention (`NPS_MONITORING_RETENTION_DAYS`, default 30, bounded 1–3650) deletes only old `monitoring_observations`; it never ages out scan history or inventory. A response means ICMP replied; `no_response` means only that no reply arrived in time; `error` means the probe could not be executed reliably. Probe errors are not downtime. Session interval is a delay after each cycle completes, so a new cycle never overlaps its previous cycle.
 
 ## Transaction and retention behavior
 

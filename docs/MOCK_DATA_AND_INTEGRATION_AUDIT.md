@@ -146,3 +146,27 @@ SQLite stores only probe-supported device attributes plus user-edited names/desc
 The frontend badge and old preview-control statements above describe the baseline audit and are superseded for Devices/Networks: those pages no longer show the sample badge or local state preview selectors. Dashboard, Topology, Live Monitor, Availability, Alerts, Analytics, Reports, and Settings remain mock/local/UI-only as previously described. Browser E2E remains **BLOCKED**; API/runtime and source checks are not represented as browser verification.
 - No scan was started; no automated tests were run as part of this audit. Frontend package scripts contain `lint` and `build`, but no test script. Existing backend pytest files mock probe boundaries; Python availability/runtime test execution was not established here.
 - This is a source and local endpoint audit, not a claim of a fully integrated or production-validated application.
+
+## Milestone 5 update — Monitoring
+
+| Module | Current status | Verified source state |
+|---|---|---|
+| Dashboard | MOCK | Seeded summary metrics/charts/activity remain prototype data. |
+| Network Scanner | REAL | Existing bounded scan API integration; runtime checks belong to `SCANNER_RUNTIME_VERIFICATION.md`. |
+| Devices | PARTIAL | Inventory and history APIs; browser E2E not verified. |
+| Networks | PARTIAL | Network profile APIs; browser E2E not verified. |
+| Topology | MOCK | Sample graph; no physical topology backend. |
+| Live Monitor | PARTIAL | New backend session and observation API wiring; backend automated/runtime suite not run in this environment, browser E2E not verified. |
+| Availability | MOCK | Aggregates, charts, and records remain seeded; monitoring observations now provide source material for a later implementation. |
+| Alerts | MOCK | No alert rule/event backend. |
+| Scan History | PARTIAL | Real scan history API; browser E2E not verified. |
+| Analytics | MOCK | No aggregate API. |
+| Reports | UI ONLY | Report preview/export is not backed by report persistence or APIs; preview inputs/data are sample-driven. |
+| Agents | NOT IMPLEMENTED | No implemented route/API found. |
+| Settings | UI ONLY | Browser/local settings and frontend configuration; no backend-owned settings API. |
+
+Milestone 5 adds `monitoring_sessions`, `monitoring_targets`, and `monitoring_observations`, with a process-local scheduler that reuses the scanner probe. It probes only explicitly selected inventory devices, applies per-session and global concurrency bounds, and records separate `response`, `no_response`, and `error` outcomes. The interval is a cooldown after cycle completion; cycles do not overlap. Closing the browser does not stop monitoring. Backend restart does: uncleanly interrupted running sessions become failed with `interrupted_by_restart`; graceful shutdown records stopped. Retention affects only monitoring observations. Alerts and availability calculations are outside this milestone.
+
+Live Monitor source now calls health/session/target/observation endpoints and uses backend observations for its target table and latency chart; its random waveform and context event feed have been removed from this page. Frontend `npm.cmd run lint` and `npm.cmd run build` pass. Backend checks remain **BLOCKED**: `python`, `py`, and `python3` are not recognized commands; checking `C:\Users\aakas\AppData\Local\Python\pythoncore-3.13-64\python.exe` returned `False` with `Access is denied`. Backend tests, temporary-database runtime, and ICMP monitoring are therefore unverified. Browser verification is **BLOCKED**: the Computer Use helper failed with `native pipe is unavailable: failed to connect native pipe`. These are source-level integration claims, not verified running-app behavior.
+
+Recommended next sequence: (1) run backend tests and temporary-database monitoring runtime verification; (2) browser E2E for Live Monitor; (3) implement availability aggregates from observation semantics; (4) define alert rules and persist alert events; (5) integrate dashboard and analytics from retained records; (6) implement reports/settings after their data contracts are defined. Physical topology remains evidence-limited and Agents remains unimplemented.

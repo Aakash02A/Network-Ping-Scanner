@@ -23,6 +23,10 @@ class Settings:
     max_concurrency: int = 64
     max_targets: int = 256
     max_active_scans: int = 2
+    monitoring_default_interval_seconds: int = 30
+    monitoring_max_interval_seconds: int = 3600
+    monitoring_max_targets: int = 256
+    monitoring_retention_days: int = 30
     database_path: str | None = None
     cors_origins: tuple[str, ...] = (
         "http://localhost:3000",
@@ -40,6 +44,10 @@ class Settings:
             raise ValueError("max_targets must be between 1 and 4096")
         if not 1 <= self.max_active_scans <= 16:
             raise ValueError("max_active_scans must be between 1 and 16")
+        if not 5 <= self.monitoring_default_interval_seconds <= self.monitoring_max_interval_seconds <= 3600:
+            raise ValueError("monitoring interval settings must satisfy 5 <= default <= max <= 3600 seconds")
+        if not 1 <= self.monitoring_retention_days <= 3650:
+            raise ValueError("monitoring_retention_days must be between 1 and 3650")
         if "*" in self.cors_origins:
             raise ValueError("CORS origins must be explicit origins; wildcard access is not allowed")
 
@@ -55,6 +63,8 @@ class Settings:
             raise ValueError("NPS_DEFAULT_CONCURRENCY cannot exceed NPS_MAX_CONCURRENCY")
         max_targets = _positive_int("NPS_MAX_TARGETS", 256, maximum=4096)
         max_active = _positive_int("NPS_MAX_ACTIVE_SCANS", 2, maximum=16)
+        monitor_interval = _positive_int("NPS_MONITORING_DEFAULT_INTERVAL_SECONDS", 30, maximum=3600)
+        monitor_retention = _positive_int("NPS_MONITORING_RETENTION_DAYS", 30, maximum=3650)
         cors_origins = tuple(
             origin.strip().rstrip("/")
             for origin in os.getenv(
@@ -70,6 +80,8 @@ class Settings:
             max_concurrency=max_concurrency,
             max_targets=max_targets,
             max_active_scans=max_active,
+            monitoring_default_interval_seconds=monitor_interval,
+            monitoring_retention_days=monitor_retention,
             cors_origins=cors_origins,
             database_path=os.getenv("NETWORK_SCANNER_DATABASE_PATH"),
         )

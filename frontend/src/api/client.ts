@@ -112,6 +112,16 @@ export interface InventoryNetwork {
   devices: Array<{ device_id: string; ip_address: string; name: string | null }>;
 }
 export interface NetworkListResponse { items: InventoryNetwork[]; total: number }
+export interface MonitoringSession {
+  session_id:string; name:string; status:'running'|'stopped'|'failed'; interval_seconds:number; timeout_ms:number; concurrency:number;
+  started_at:string|null; stopped_at:string|null; created_at:string; updated_at:string; last_error:string|null;
+}
+export interface MonitoringTarget { target_id:string; session_id:string; device_id:string|null; ip_address:string; enabled:boolean; created_at:string }
+export interface MonitoringObservation {
+  observation_id:number; session_id:string; target_id:string|null; device_id:string|null; ip_address:string; cycle_id:string;
+  outcome:'response'|'no_response'|'error'; response_time_ms:number|null; error_code:string|null; observed_at:string;
+}
+export interface MonitoringObservationList { items:MonitoringObservation[]; total:number; limit:number; offset:number }
 
 function queryString(params: Record<string, string | number | undefined>): string {
   const query = new URLSearchParams();
@@ -145,4 +155,14 @@ export const scannerApi = {
     request<InventoryNetwork>(`/networks/${encodeURIComponent(networkId)}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteNetwork: (networkId: string) => request<void>(`/networks/${encodeURIComponent(networkId)}`, { method: 'DELETE' }),
   cancelScan: (scanId: string) => request<ScanStatusResponse>(`/scans/${encodeURIComponent(scanId)}/cancel`, { method: 'POST' }),
+  listMonitoringSessions: () => request<{items:MonitoringSession[]}>('/monitoring/sessions'),
+  createMonitoringSession: (body:{name:string;interval_seconds:number;timeout_ms:number;concurrency:number}) => request<MonitoringSession>('/monitoring/sessions',{method:'POST',body:JSON.stringify(body)}),
+  startMonitoring: (id:string) => request<MonitoringSession>(`/monitoring/sessions/${encodeURIComponent(id)}/start`,{method:'POST'}),
+  stopMonitoring: (id:string) => request<MonitoringSession>(`/monitoring/sessions/${encodeURIComponent(id)}/stop`,{method:'POST'}),
+  deleteMonitoringSession: (id:string) => request<void>(`/monitoring/sessions/${encodeURIComponent(id)}`,{method:'DELETE'}),
+  listMonitoringTargets: (id:string) => request<{items:MonitoringTarget[]}>(`/monitoring/sessions/${encodeURIComponent(id)}/targets`),
+  addMonitoringTargets: (id:string,device_ids:string[]) => request<{items:MonitoringTarget[]}>(`/monitoring/sessions/${encodeURIComponent(id)}/targets`,{method:'POST',body:JSON.stringify({device_ids})}),
+  setMonitoringTarget: (id:string,targetId:string,enabled:boolean) => request<{items:MonitoringTarget[]}>(`/monitoring/sessions/${encodeURIComponent(id)}/targets/${encodeURIComponent(targetId)}`,{method:'PATCH',body:JSON.stringify({enabled})}),
+  deleteMonitoringTarget: (id:string,targetId:string) => request<void>(`/monitoring/sessions/${encodeURIComponent(id)}/targets/${encodeURIComponent(targetId)}`,{method:'DELETE'}),
+  monitoringObservations: (id:string,limit=50) => request<MonitoringObservationList>(`/monitoring/sessions/${encodeURIComponent(id)}/observations?limit=${limit}`),
 };

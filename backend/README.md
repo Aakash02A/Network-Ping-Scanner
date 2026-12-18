@@ -1,6 +1,6 @@
 # Network Ping Scanner Backend — Milestone 1
 
-**Status:** Backend source implements bounded IPv4 ICMP scanning, SQLite scan history and observed-device/network inventory. Active asyncio task handles remain in memory. Scanner, Scan History, Devices, and Networks pages use the corresponding API routes.
+**Status:** Backend source implements bounded IPv4 ICMP scanning, SQLite scan history and observed-device/network inventory, and backend-managed monitoring sessions with observation history. Active asyncio task handles remain in memory. Scanner, Scan History, Devices, and Networks pages use the corresponding API routes; Live Monitor now uses monitoring APIs.
 
 ## Requirements
 
@@ -22,6 +22,14 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 The API binds to loopback by default in these instructions. Open the interactive API docs at <http://127.0.0.1:8000/docs>. In another PowerShell window, change to `backend`, activate the same environment, then run `python -m pytest -q`.
+
+## Backend-managed monitoring
+
+Monitoring runs in the backend independently of browser connections and stops when the backend process exits. Targets must be existing inventory devices explicitly added to a session; arbitrary ranges are not monitored. The first cycle begins immediately; subsequent cycles wait the configured interval after completion, so cycles do not overlap. Stop cancels an in-flight cycle safely; completed observations remain persisted. A process restart marks prior running sessions failed with `interrupted_by_restart` and keeps their observations; users may restart the session. Graceful shutdown records stopped state. This is not monitoring continuity across backend restarts.
+
+Configuration: `NPS_MONITORING_DEFAULT_INTERVAL_SECONDS` defaults to 30 seconds (valid 1–3600; API sessions accept 5–3600), and `NPS_MONITORING_RETENTION_DAYS` defaults to 30 (valid 1–3650). Sessions default to a 2000 ms probe timeout and concurrency 8. Session concurrency is capped by `NPS_MAX_CONCURRENCY`; the same configured global bound applies across monitoring sessions. Retention removes only monitoring observations, never scan history, devices, or networks.
+
+Monitoring routes: `GET/POST /api/monitoring/sessions`; `GET /api/monitoring/sessions/{session_id}`; session `/start`, `/stop`, and safe `DELETE`; session `/targets` list/add and `/{target_id}` enable/disable/delete; `GET /api/monitoring/observations`, `/sessions/{session_id}/observations`, `/devices/{device_id}/observations`; and `GET /api/monitoring/status`. Observation APIs support pagination, time range, session, device, and outcome filters. `response`, `no_response`, and `error` are distinct. No-response is not proof of offline status, and errors are not downtime. Availability metrics are not calculated yet.
 
 If script activation is restricted by local PowerShell policy, use the interpreter directly:
 
