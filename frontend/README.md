@@ -1,12 +1,17 @@
-﻿# Frontend README
+# Frontend README
 
-This directory contains the exported React + TypeScript frontend built with Vite. It includes the NOC page views and shared UI components. The current implementation uses mock/sample data and simulated interactions; it does not yet call a backend API.
+This directory contains the completed React + TypeScript frontend UI built with Vite. The milestone reports 11 completed pages; source contains 12 page components/routes, and project notes do not identify the page outside the 11-page completion count. The UI uses seeded mock data and simulated interactions; there is no backend API client, and the scanner page does not perform actual network scans. Selected sample records and preferences persist in browser `localStorage`, which is UI state rather than backend scan-history storage.
 
-## Current setup
+## Current local development phase
 
-Prerequisite: Node.js/npm compatible with the checked-in package manifest. Run `npm install` and `npm run dev` from this directory for the Vite UI. This starts the frontend only; it does not start scanning or a backend. Backend setup will be documented when the Python/FastAPI service and MongoDB runtime are implemented.
+The current frontend development workflow requires a compatible Node.js/npm installation. From this directory, `npm install` and `npm run dev` start the Vite development server. This runs the frontend only; it does not run a scanner or Python backend. This developer setup is not the intended normal-user installation workflow.
 
-## Planned integration
+## Planned end-user workflow
 
-The backend is Python + FastAPI on the user's computer with MongoDB persistence. Vercel hosting is planned for static frontend files only. Browser access from a hosted HTTPS page to localhost is not guaranteed across browsers. See root `README.md`, `docs/ARCHITECTURE_PROPOSAL.md`, and [the API mapping](../docs/backend/FRONTEND_API_MAPPING.md).
+The agreed direction is Docker Compose with a frontend container and Python scanner/backend container, delivered as prebuilt GHCR images. Users will need Docker already installed and running. Planned host scripts check Docker, pull the images, and start/stop/update Compose; they do not install Docker. No Dockerfile, Compose file, GHCR workflow, or BAT/shell scripts currently exist.
 
+Vercel may host an optional frontend demonstration. A hosted browser cannot perform unrestricted scans of visitors' private LANs and must not be described as equivalent to the local Docker application.
+
+## Integration status
+
+The backend/API documents are drafts, not implemented endpoints. No Python scanner/backend source or persistent backend scan history exists. MongoDB is not required. SQLite or another local storage mechanism may be considered only if persistent scan history is required and is not currently implemented.

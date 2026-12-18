@@ -1,11 +1,6 @@
-﻿# Frontend API Mapping — Network Ping Scanner
+# Frontend API and UI Mapping
 
-**Status:** Proposed mapping of existing UI actions to future endpoints. The frontend currently uses mock/local state and has no API client; none of the requests below are integrated. Validate each mapping against source before implementation. The project backend is Python + FastAPI with MongoDB; see BACKEND_API_DOCUMENTATION.md for conventions and staged endpoint scope. Sample datasets are not real measurements.
-
-# Frontend-to-Backend API Mapping â€” Network Ping Scanner NOC
-
-This document maps every page, component, form, button, filter, chart, and modal in `/src` to its corresponding backend REST endpoint (or notes where an interaction is strictly client-side UI state).
-
+**Status:** Historical, unimplemented UI-to-REST design draft. The frontend currently has no HTTP API client, and none of the route names below are verified backend endpoints. Do not implement or document them as supported until they are compared with actual Python scanner/backend source and an approved API contract. They describe mock UI needs only; local Docker deployment details (ports, service names, origins) are not yet defined.
 ---
 
 ## 1. Global Application Shell (`src/components/Layout.tsx` & `src/context/NocContext.tsx`)
@@ -164,6 +159,3 @@ Every static/mock dataset currently residing in `src/data/mockData.ts`, `src/pag
 | `src/pages/AnalyticsPage.tsx` | `RANGE_DATA` (`24h`, `7d`, `30d`, `custom` static KPIs, latency points, response bars, discovery points) | `GET /api/analytics` |
 | `src/pages/ScanHistoryPage.tsx` | Hardcoded base KPI offsets (`48 + extraScans`, `43 + extraScans`, `Failed Scans: 2`, `Unique Hosts: 142`) | `GET /api/scans` (`data.summary`) |
 | `src/context/NocContext.tsx` | `localStorage` persistence (`STORAGE_KEY = 'network_ping_scanner_noc_v1'`) for `networks`, `scanHistory`, `alerts`, `reports`, `settings`, plus `cycleBackendStatus` mock cycler | Real API calls (`GET/POST/PUT/PATCH/DELETE`); keep `localStorage` only for `theme` & `sidebarCollapsed` (and optional `backendUrl`) |
-
-
-

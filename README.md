@@ -1,73 +1,47 @@
-﻿# Network Ping Scanner
+# Network Ping Scanner
 
-Network Ping Scanner is a local network discovery and monitoring application. The React + TypeScript frontend is built with Vite and planned for Vercel. A Python + FastAPI backend runs on the user's computer, performs authorized network scans, and stores application data in MongoDB. Vercel serves the frontend only; it does not run scans or host the backend/database.
+Network Ping Scanner is an open-source, beginner-friendly local network monitoring and scanning application. It is intended to help users explore network discovery, host availability, monitoring, and related networking concepts. Scan only networks you own or have permission to inspect.
 
-The frontend currently contains sample data and simulated interactions. Backend/API integration is not implemented yet; planned features below are not claims of completion.
+## Current implementation status
 
-## Planned capabilities
+The frontend UI milestone is complete for 11 pages. The source currently contains 12 page components/routes; the page not counted among the 11 completed pages has not been identified in project notes. The UI uses seeded sample data and simulated interactions; it does not perform real scans or call a backend. Some prototype preferences and sample records are stored in browser `localStorage`. Backend, API integration, Docker deployment, and end-to-end functionality are not implemented or verified.
 
-- Scan authorized IPv4 addresses, inclusive ranges, and CIDR networks using ICMP.
-- Show truthful scan progress, response status, latency, and errors.
-- Retain discovered devices, scan history, monitoring observations, alerts, and relevant settings.
-- Provide dashboard, device, network, history, availability, alert, analytics, report, and topology views as real data becomes available.
+## Agreed product direction
 
-## Technology decisions
+The product is primarily a local Docker Compose application with a frontend container and a Python scanner/backend container. GHCR will host prebuilt images so normal users do not need Python, Node.js, or to build images. Docker must already be installed and running. Docker is not installed by the project scripts.
 
-| Component | Technology |
-|---|---|
-| Frontend | React, TypeScript, Vite, Tailwind CSS |
-| Backend API | Python, FastAPI, Pydantic, Uvicorn |
-| Scanning | Python asyncio with bounded concurrency |
-| Persistence | MongoDB (deployment mode unresolved) |
-| Frontend hosting | Vercel, planned |
+The planned user flow is to download a release/package, install and start Docker Desktop on Windows/macOS or Docker Engine on Linux, run the platform startup script, open the local app in a browser, and use stop/update scripts as provided. `START.bat`, `STOP.bat`, and `UPDATE.bat` on Windows and equivalent `.sh` scripts on Linux/macOS are planned only; none currently exists. The startup scripts will check Docker availability, pull published images from GHCR, and start Compose without asking normal users to build images. Exact commands, ports, image names, and configuration are not yet implemented or specified.
 
-## Architecture
+Vercel may host an optional frontend demonstration. A hosted browser page cannot perform unrestricted scans of a visitor's private LAN. The Vercel demo is not equivalent to the local Docker application; scanning capabilities must be described separately.
 
-```text
-Browser -> Vercel static React frontend
-             | browser request to local loopback (security/browser policy applies)
-             v
-          Local FastAPI backend -> asyncio ICMP scanner -> authorized reachable targets
-                    |
-                    +-> MongoDB configured for the local runtime
+## Target architecture
+
+```mermaid
+flowchart LR
+  U[User browser on local computer] --> F[Frontend container]
+  F --> B[Python scanner/backend container]
+  B --> N[Authorized reachable network targets]
+  B -. optional future local persistence .-> D[(Local data volume or file)]
+  V[Vercel optional frontend demo] --> W[Visitor browser]
+  W -. browser-supported features only .-> W
+  W -. no unrestricted private-LAN scan path .-> N
 ```
 
-The browser does not scan. The backend and database are not deployed to Vercel. See [architecture proposal](docs/ARCHITECTURE_PROPOSAL.md) for localhost security and MongoDB operating assumptions.
+Docker Compose will orchestrate only the frontend and Python scanner/backend containers unless implementation evidence requires another service. MongoDB is not required. SQLite or another local storage approach may be considered if persistent scan history is needed, but neither backend persistence nor durable scan history is implemented in this checkout.
 
-## Repository status
+## Requirements and limitations
 
-`frontend/` contains the React implementation. Draft API, data-model, implementation, and test specifications are grouped in `docs/backend/`; backend code is not yet present. See [readiness report](PROJECT_READINESS_REPORT.md) for the inspected status. The intended backend structure is documented in the [implementation guide](docs/backend/BACKEND_IMPLEMENTATION_GUIDE.md).
+- **Planned:** local network scanning and monitoring through the Python engine, with bounded work and truthful probe outcomes.
+- **Implemented:** frontend page layouts and prototype interactions backed by sample/local UI state only.
+- **Future consideration:** optional persistent local scan history/settings; optional Vercel frontend demo.
+- No mandatory login, registration, accounts, or cloud database.
+- ICMP silence does not prove a host is offline, and ping success does not establish service availability.
+- Platform networking differs: Linux host networking can expose the host network namespace; raw sockets may require `NET_RAW`; ARP discovery may require extra privileges/configuration. Docker Desktop on Windows/macOS runs Linux containers inside a VM and does not provide unrestricted access to physical host interfaces; ARP/Layer 2 discovery can be limited. ICMP and TCP behavior must be validated separately on each OS. Equivalent scanning across platforms must not be promised before testing.
 
-## Local development
+## Development and user setup
 
-Backend files and exact runtime versions are not yet present. The planned local flow is: start MongoDB on the user machine; create a Python virtual environment; install the future `backend/requirements.txt`; copy `backend/.env.example` to `backend/.env` and ensure the local file is gitignored; run `python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000`. These commands are a target, not currently runnable. Keep the MongoDB URI out of source and frontend variables. Bind to `127.0.0.1` and configure exact origins (Vite development origin is `http://localhost:3000`; production/preview origins require explicit review). Browser access from HTTPS to localhost is not guaranteed in all browsers.
-
-## Responsible use and limitations
-
-- Scan only networks and devices you own or are authorized to assess.
-- Backend scanning is limited to targets reachable from the machine running it.
-- ICMP silence means no response to that probe, not proof of offline state. Ping success does not prove services are available.
-- Ping behavior and permissions vary by operating system.
-- Do not fabricate measurements or topology relationships.
-- No cloud database, cloud scanning backend, accounts, agents, or synchronization are currently selected.
+Development now proceeds locally: run the frontend using the existing React + Vite setup while implementing/testing the Python backend and APIs, then integrate and test the full application locally. The frontend alone can be run for development using the instructions in [frontend README](frontend/README.md), which requires Node.js. This is a developer workflow, not the planned end-user Docker workflow. No complete local backend or Docker run procedure exists yet. Do not use `docker compose up --build` as the end-user startup path.
 
 ## Documentation
 
-- [Project specification](docs/PROJECT_SPECIFICATION.md)
-- [Architecture proposal](docs/ARCHITECTURE_PROPOSAL.md)
-- [Technical decisions](docs/TECHNICAL_DECISIONS.md)
-- [Rebuild roadmap](docs/REBUILD_ROADMAP.md)
-- [Existing repository analysis](docs/EXISTING_REPOSITORY_ANALYSIS.md)
-- [Frontend/backend API mapping](docs/backend/FRONTEND_API_MAPPING.md)
-- [MongoDB data model](docs/backend/DATABASE_SCHEMA.md)
-- [Backend API contract](docs/backend/BACKEND_API_DOCUMENTATION.md)
-- [Backend implementation guide](docs/backend/BACKEND_IMPLEMENTATION_GUIDE.md)
-- [API test plan](docs/backend/API_TEST_CASES.md)
-- [OpenAPI draft](docs/backend/openapi.yaml)
-- [Readiness report](PROJECT_READINESS_REPORT.md)
-
-
-\n
-
-
-\n
+- [Frontend/API mapping draft](docs/FRONTEND_API_MAPPING.md)
