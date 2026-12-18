@@ -16,6 +16,11 @@ __pycache__/
 .pytest_cache/
 *.py[cod]
 
+# Local scan history database and SQLite sidecars
+backend/data/*.sqlite3
+backend/data/*.sqlite3-*
+backend/data/*.db
+
 # Logs and OS metadata
 *.log
 .DS_Store

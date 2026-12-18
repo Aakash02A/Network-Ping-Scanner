@@ -23,6 +23,7 @@ class Settings:
     max_concurrency: int = 64
     max_targets: int = 256
     max_active_scans: int = 2
+    database_path: str | None = None
     cors_origins: tuple[str, ...] = (
         "http://localhost:3000",
         "http://127.0.0.1:3000",
@@ -70,6 +71,7 @@ class Settings:
             max_targets=max_targets,
             max_active_scans=max_active,
             cors_origins=cors_origins,
+            database_path=os.getenv("NETWORK_SCANNER_DATABASE_PATH"),
         )
 
 

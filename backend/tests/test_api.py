@@ -15,13 +15,15 @@ class RespondingProbe:
         return ProbeResult(ip, ProbeOutcome.RESPONSE, 1.25, datetime.now(timezone.utc))
 
 
-def make_client() -> TestClient:
+def make_client(database_path) -> TestClient:
     config = Settings(max_targets=256, max_active_scans=2)
-    return TestClient(create_app(ScanService(probe=RespondingProbe(), config=config)))
+    from app.repositories.scan_repository import ScanRepository
+
+    return TestClient(create_app(ScanService(repository=ScanRepository(database_path), probe=RespondingProbe(), config=config)))
 
 
-def test_health() -> None:
-    with make_client() as client:
+def test_health(tmp_path) -> None:
+    with make_client(tmp_path / "health.sqlite3") as client:
         response = client.get("/api/health")
     assert response.status_code == 200
     assert response.json() == {
@@ -30,8 +32,8 @@ def test_health() -> None:
     }
 
 
-def test_scan_create_status_and_results() -> None:
-    with make_client() as client:
+def test_scan_create_status_and_results(tmp_path) -> None:
+    with make_client(tmp_path / "scan.sqlite3") as client:
         created = client.post("/api/scans", json={"target": "192.168.1.10"})
         assert created.status_code == 202
         scan_id = created.json()["scan_id"]
@@ -50,16 +52,16 @@ def test_scan_create_status_and_results() -> None:
         assert result["outcome"] == "response"
 
 
-def test_invalid_target_and_unknown_scan() -> None:
-    with make_client() as client:
+def test_invalid_target_and_unknown_scan(tmp_path) -> None:
+    with make_client(tmp_path / "invalid.sqlite3") as client:
         invalid = client.post("/api/scans", json={"target": "2001:db8::1"})
         unknown = client.get("/api/scans/not-a-scan")
     assert invalid.status_code == 422
     assert unknown.status_code == 404
 
 
-def test_bounded_cidr_scan() -> None:
-    with make_client() as client:
+def test_bounded_cidr_scan(tmp_path) -> None:
+    with make_client(tmp_path / "cidr.sqlite3") as client:
         created = client.post("/api/scans", json={"target": "192.168.1.0/30"})
         assert created.status_code == 202
         scan_id = created.json()["scan_id"]
@@ -73,13 +75,15 @@ def test_bounded_cidr_scan() -> None:
         assert result["completed_targets"] == 2
 
 
-def test_cancel_scan() -> None:
+def test_cancel_scan(tmp_path) -> None:
     class WaitingProbe:
         async def probe(self, ip: str, timeout_ms: int) -> ProbeResult:
             await asyncio.Event().wait()
             return ProbeResult(ip, ProbeOutcome.RESPONSE, 1.0, datetime.now(timezone.utc))
 
-    service = ScanService(probe=WaitingProbe(), config=Settings(max_targets=256, max_active_scans=2))
+    from app.repositories.scan_repository import ScanRepository
+
+    service = ScanService(repository=ScanRepository(tmp_path / "cancel.sqlite3"), probe=WaitingProbe(), config=Settings(max_targets=256, max_active_scans=2))
     with TestClient(create_app(service)) as client:
         created = client.post("/api/scans", json={"target": "192.168.1.0/24"})
         scan_id = created.json()["scan_id"]

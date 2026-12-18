@@ -15,8 +15,9 @@ from app.services.scan_service import ScanService
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    yield
     service: ScanService = app.state.scan_service
+    service.repository.initialize()
+    yield
     terminal = {"completed", "partial", "failed", "cancelled"}
     for job in service.repository.all():
         if job.status.value not in terminal:
@@ -30,7 +31,7 @@ def create_app(scan_service: ScanService | None = None) -> FastAPI:
         description="Local-only, bounded IPv4 ICMP scanning API.",
         lifespan=lifespan,
     )
-    app.state.scan_service = scan_service or ScanService(ScanRepository())
+    app.state.scan_service = scan_service or ScanService(ScanRepository(settings.database_path))
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.cors_origins),

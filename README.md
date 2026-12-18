@@ -4,7 +4,7 @@ Network Ping Scanner is an open-source, beginner-friendly local network monitori
 
 ## Current implementation status
 
-The frontend UI milestone is reported complete for 11 pages. Source contains 12 page components/routes; the page not counted in the milestone is not identified. The Scanner page is integrated in source with the FastAPI health, create, status, results, and cancel APIs; other pages retain their sample data and simulated interactions. The backend provides bounded IPv4 ICMP scanning and keeps jobs/results in memory. Runtime verification is environment-dependent. Docker deployment and full application integration remain unimplemented.
+The frontend UI milestone is reported complete for 11 pages. Source contains 12 page components/routes; the page not counted in the milestone is not identified. The Scanner page is integrated with the FastAPI health, create, status, results, and cancel APIs. Scan History reads persisted scan metadata and probe results from the backend. Other pages retain sample data and simulated interactions. The backend provides bounded IPv4 ICMP scanning, with SQLite scan history and in-memory active task handles. Docker deployment and full application integration remain unimplemented.
 
 ## Agreed product direction
 
@@ -21,20 +21,20 @@ flowchart LR
   U[User browser on local computer] --> F[Frontend container]
   F --> B[Python scanner/backend container]
   B --> N[Authorized reachable network targets]
-  B -. optional future local persistence .-> D[(Local data volume or file)]
+  B --> D[(Local SQLite scan history)]
   V[Vercel optional frontend demo] --> W[Visitor browser]
   W -. browser-supported features only .-> W
   W -. no unrestricted private-LAN scan path .-> N
 ```
 
-Docker Compose will orchestrate only the frontend and Python scanner/backend containers unless implementation evidence requires another service. MongoDB is not required. The backend blueprint recommends evaluating a local SQLite file if full cross-restart history is required; no database, backend persistence, or durable scan history is implemented in this checkout.
+Docker Compose will orchestrate only the frontend and Python scanner/backend containers unless implementation evidence requires another service. MongoDB is not required. The backend uses a local SQLite file for scan metadata and probe outcomes. Container volume wiring and backup/retention policy are not implemented.
 
 ## Requirements and limitations
 
-- **Implemented in source, runtime verification pending:** local bounded IPv4 ICMP scan jobs through the Python API. Scan jobs/results exist only in memory.
-- **Planned:** recurring monitoring, retained history, alerts, analytics, reports, frontend API integration, and local deployment.
+- **Implemented in source:** local bounded IPv4 ICMP scans, SQLite persistence for scan metadata/results, restart interruption marking, and Scan History API integration.
+- **Planned:** recurring monitoring, alerts, analytics, reports, remaining frontend API integrations, and local deployment.
 - **Implemented:** frontend page layouts and prototype interactions backed by sample/local UI state only.
-- **Future consideration:** optional persistent local scan history/settings; optional Vercel frontend demo.
+- **Future consideration:** persistence for settings and other product modules; optional Vercel frontend demo.
 - No mandatory login, registration, accounts, or cloud database.
 - ICMP silence does not prove a host is offline, and ping success does not establish service availability.
 - Platform networking differs: Linux host networking can expose the host network namespace; raw sockets may require `NET_RAW`; ARP discovery may require extra privileges/configuration. Docker Desktop on Windows/macOS runs Linux containers inside a VM and does not provide unrestricted access to physical host interfaces; ARP/Layer 2 discovery can be limited. ICMP and TCP behavior must be validated separately on each OS. Equivalent scanning across platforms must not be promised before testing.
@@ -46,7 +46,8 @@ Development proceeds locally. Frontend-only instructions are in [frontend README
 ## Documentation
 
 - [Frontend page and integration audit](docs/FRONTEND_API_MAPPING.md)
+- [Mock-data and integration baseline audit](docs/MOCK_DATA_AND_INTEGRATION_AUDIT.md)
 - [Backend implementation blueprint](docs/BACKEND_IMPLEMENTATION_BLUEPRINT.md) (future milestone scope and architecture)
 - [Scanner source status](docs/SCANNER_CAPABILITY_REPORT.md) (original source permanently unavailable; new engine status)
-- [Persistence decision](docs/DATABASE_SCHEMA.md) (no database implemented; SQLite is a proposal for durable history)
+- [SQLite schema and persistence behavior](docs/DATABASE_SCHEMA.md)
 - [Backend setup and API](backend/README.md)

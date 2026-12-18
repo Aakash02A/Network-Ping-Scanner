@@ -1,10 +1,12 @@
 from fastapi import APIRouter, HTTPException, Request, status
 
-from app.models.scan import ScanJob
+from app.models.scan import ScanJob, ScanStatus
 from app.schemas.scan import (
     HostResultResponse,
     ScanCreateRequest,
     ScanCreatedResponse,
+    ScanHistoryItem,
+    ScanHistoryResponse,
     ScanResultsResponse,
     ScanStatusResponse,
 )
@@ -23,6 +25,30 @@ def _find_job(service: ScanService, scan_id: str) -> ScanJob:
     if job is None:
         raise HTTPException(status_code=404, detail={"code": "scan_not_found", "message": "Scan ID was not found"})
     return job
+
+
+@router.get("", response_model=ScanHistoryResponse)
+async def list_scans(
+    request: Request,
+    search: str | None = None,
+    status: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> ScanHistoryResponse:
+    if not 1 <= limit <= 100 or offset < 0:
+        raise HTTPException(status_code=422, detail={"code": "invalid_pagination", "message": "limit must be 1–100 and offset must be non-negative"})
+    allowed = {item.value for item in ScanStatus}
+    if status is not None and status not in allowed:
+        raise HTTPException(status_code=422, detail={"code": "invalid_status", "message": "Unsupported scan status"})
+    jobs, total = _service(request).repository.list_history(search=search, status=status, limit=limit, offset=offset)
+    return ScanHistoryResponse(
+        items=[ScanHistoryItem(scan_id=j.scan_id, target=j.target, status=j.status,
+            total_targets=j.total_targets, completed_targets=j.completed_targets,
+            responding_targets=j.responding_targets, timeout_ms=j.timeout_ms,
+            concurrency=j.concurrency, created_at=j.created_at, start_time=j.started_at, completion_time=j.completed_at,
+            error=j.fatal_error) for j in jobs],
+        total=total, limit=limit, offset=offset,
+    )
 
 
 @router.post("", response_model=ScanCreatedResponse, status_code=status.HTTP_202_ACCEPTED)

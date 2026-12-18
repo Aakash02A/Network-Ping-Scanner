@@ -75,11 +75,26 @@ export interface ScanResultsResponse {
   results: BackendHostResult[];
 }
 
+export interface ScanHistoryItem {
+  scan_id: string; target: string; status: BackendScanStatus; total_targets: number;
+  completed_targets: number; responding_targets: number; timeout_ms: number; concurrency: number;
+  created_at: string; start_time: string | null; completion_time: string | null; error: string | null;
+}
+
+export interface ScanHistoryResponse {
+  items: ScanHistoryItem[]; total: number; limit: number; offset: number;
+}
+
 export const scannerApi = {
   health: () => request<HealthResponse>('/health'),
   createScan: (body: { target: string; timeout: number; concurrency: number }) =>
     request<ScanCreatedResponse>('/scans', { method: 'POST', body: JSON.stringify(body) }),
   getScan: (scanId: string) => request<ScanStatusResponse>(`/scans/${encodeURIComponent(scanId)}`),
   getResults: (scanId: string) => request<ScanResultsResponse>(`/scans/${encodeURIComponent(scanId)}/results`),
+  listScans: (params: { search?: string; status?: string; limit?: number; offset?: number } = {}) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => { if (value !== undefined) query.set(key, String(value)); });
+    return request<ScanHistoryResponse>(`/scans${query.size ? `?${query.toString()}` : ''}`);
+  },
   cancelScan: (scanId: string) => request<ScanStatusResponse>(`/scans/${encodeURIComponent(scanId)}/cancel`, { method: 'POST' }),
 };

@@ -48,7 +48,7 @@ export interface SavedNetwork {
 }
 
 export type ScanType = 'CIDR' | 'IP Range' | 'Single IP';
-export type ScanStatus = 'Completed' | 'Partial' | 'Failed';
+export type ScanStatus = 'Queued' | 'Running' | 'Cancelling' | 'Completed' | 'Partial' | 'Failed' | 'Cancelled';
 
 export interface ScanHostResult {
   ip: string;

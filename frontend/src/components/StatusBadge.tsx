@@ -63,6 +63,20 @@ export function ScanStatusBadge({ status }: { status: ScanStatus }) {
       </span>
     );
   }
+  if (status === 'Cancelled' || status === 'Cancelling') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-noc-surface text-noc-text-secondary border border-noc-border text-[11.5px] font-medium whitespace-nowrap">
+        <XCircle className="w-3 h-3 shrink-0" strokeWidth={2} /><span>{status}</span>
+      </span>
+    );
+  }
+  if (status === 'Queued' || status === 'Running') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-[color:var(--noc-info-soft)] text-noc-info border border-noc-info/20 text-[11.5px] font-medium whitespace-nowrap">
+        <Clock className="w-3 h-3 shrink-0" strokeWidth={2} /><span>{status}</span>
+      </span>
+    );
+  }
   return (
     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-[color:var(--noc-critical-soft)] text-noc-critical border border-noc-critical/20 text-[11.5px] font-medium whitespace-nowrap">
       <AlertCircle className="w-3 h-3 shrink-0" strokeWidth={2} aria-hidden="true" />

@@ -48,6 +48,7 @@ class ScanService:
     async def _run(self, job: ScanJob, addresses: tuple[str, ...]) -> None:
         job.status = ScanStatus.RUNNING
         job.started_at = datetime.now(timezone.utc)
+        self.repository.save(job)
         queue: asyncio.Queue[str] = asyncio.Queue()
         for address in addresses:
             queue.put_nowait(address)
@@ -62,6 +63,7 @@ class ScanService:
                     async with self._global_probe_semaphore:
                         result = await self.probe.probe(address, job.timeout_ms)
                     job.results.append(result)
+                    self.repository.record_result(job, result)
                 finally:
                     queue.task_done()
 
@@ -86,10 +88,12 @@ class ScanService:
             job.fatal_error = "scan_execution_error"
         finally:
             job.completed_at = datetime.now(timezone.utc)
+            self.repository.save(job)
 
     async def cancel(self, job: ScanJob) -> ScanJob:
         if job.status in {ScanStatus.QUEUED, ScanStatus.RUNNING}:
             job.status = ScanStatus.CANCELLING
+            self.repository.save(job)
             task = job.task
             if isinstance(task, asyncio.Task) and not task.done():
                 task.cancel()
@@ -102,4 +106,5 @@ class ScanService:
                     # A task cancelled before its first event-loop turn cannot run _run's handler.
                     job.status = ScanStatus.CANCELLED
                     job.completed_at = datetime.now(timezone.utc)
+                    self.repository.save(job)
         return job

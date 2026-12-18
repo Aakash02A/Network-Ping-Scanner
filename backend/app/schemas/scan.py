@@ -57,6 +57,28 @@ class ScanResultsResponse(BaseModel):
     results: list[HostResultResponse]
 
 
+class ScanHistoryItem(BaseModel):
+    scan_id: str
+    target: str
+    status: ScanStatus
+    total_targets: int
+    completed_targets: int
+    responding_targets: int
+    timeout_ms: int
+    concurrency: int
+    created_at: datetime
+    start_time: datetime | None
+    completion_time: datetime | None
+    error: str | None
+
+
+class ScanHistoryResponse(BaseModel):
+    items: list[ScanHistoryItem]
+    total: int
+    limit: int
+    offset: int
+
+
 class HealthResponse(BaseModel):
     status: Literal["healthy"] = "healthy"
     service: Literal["network-ping-scanner-backend"] = "network-ping-scanner-backend"

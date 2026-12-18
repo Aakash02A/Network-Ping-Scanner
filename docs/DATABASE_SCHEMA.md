@@ -1,24 +1,48 @@
-# Persistence Decision — Network Ping Scanner
+# SQLite scan history schema
 
-**Status:** No database is implemented. The previous MongoDB collection proposal was not supported by requirements and has been retired. The new [Backend Implementation Blueprint](BACKEND_IMPLEMENTATION_BLUEPRINT.md) concludes that persistence is optional for the first scan vertical slice but needed for the full frontend's cross-restart history, availability, analytics, events, profiles, and report-history behavior. SQLite is the recommended local candidate if that full behavior is required; this remains a proposal, not a selection or implementation.
+**Status:** Implemented in backend source. The database stores scan metadata and per-target probe outcomes only. It does not store inferred device identity, MAC addresses, topology, alerts, or monitoring samples.
 
-## Current source state
+## Location and lifecycle
 
-- A new Python scanner/API exists in source under `backend/`, but it uses only in-memory scan job storage; no durable backend store exists.
-- The frontend stores selected prototype state in browser `localStorage`; this is not backend persistence or verified scan history.
-- No MongoDB or SQLite dependency is evidenced in source. UI copy referring to SQLite is prototype text.
-- No Docker volume or database service is implemented.
+The default database file is `backend/data/scanner.sqlite3`, resolved from the backend package location. Set `NETWORK_SCANNER_DATABASE_PATH` to choose another SQLite file. Absolute paths are recommended for service/container deployments; relative overrides resolve against the process working directory. The parent directory is created at backend startup. SQLite foreign-key enforcement and WAL journaling are enabled.
 
-## Requirement analysis
+The database is initialized in FastAPI lifespan startup. Active asyncio task handles remain in memory. If the process restarts with a row in `queued`, `running`, or `cancelling`, startup changes it to `failed`, sets `fatal_error` to `interrupted_by_restart`, records completion time, and keeps all probe results written before interruption. This is an honest terminal record; the operation is not resumed.
 
-One-shot scans can initially run as bounded in-memory jobs. A process restart would lose their state/results. Device inventory can be reconstructed from retained scan results only if those results persist. Availability, analytics, alert history, reports, and cross-session scan history require timestamped records and a defined retention policy. The current UI implies those capabilities but does not establish the required retention, restart, backup, or storage behavior.
+## Tables
 
-Before selecting storage, decide which data must survive application restart, retention duration/size, export and deletion expectations, backup/restore, interrupted-job behavior, and deployment volume location. If durable history is required for the local single-user application, evaluate a local SQLite database/file and bounded retention. Do not introduce MongoDB absent a demonstrated requirement. If persistence is deferred, label history/analytics as session-only or keep them unavailable rather than inventing durable behavior.
+### `scans`
 
-## Candidate records if persistence is approved
+| Column | Meaning |
+|---|---|
+| `scan_id` | Opaque primary key returned by existing scan API |
+| `target` | Canonical IPv4 address, range, or CIDR string |
+| `status` | Existing scan lifecycle state |
+| `total_targets` | Bounded target count |
+| `timeout_ms`, `concurrency` | Effective scan configuration |
+| `created_at`, `started_at`, `completed_at` | UTC ISO-8601 timestamps |
+| `fatal_error` | Nullable internal terminal error code |
 
-Keep initial design minimal and access-pattern driven: user-defined network profiles; scan job metadata; per-target scan outcomes; timestamped probe samples for monitoring; and alert/report snapshots only if product requirements retain them. Store UTC timestamps and explicit outcome/error codes; cap samples and query ranges. Do not persist synthetic host identity, inferred MACs, or fabricated topology. Define deletion and retention before adding automatic purging.
+### `scan_results`
 
-## API planning dependency
+| Column | Meaning |
+|---|---|
+| `id` | Monotonic row identifier for result ordering |
+| `scan_id` | Foreign key to `scans`, cascade deleted |
+| `ip` | Probed IPv4 address; unique per scan |
+| `outcome` | `response`, `no_response`, or `error` |
+| `response_time_ms` | Nullable measured ICMP response time |
+| `timestamp` | UTC probe completion timestamp |
+| `error_code` | Nullable probe error code |
 
-The proposed API and data needs are in the [Backend Implementation Blueprint](BACKEND_IMPLEMENTATION_BLUEPRINT.md). Endpoints for scan history, availability, analytics, monitoring events, alerts, and saved reports are conditional on persistence/retention being approved. No schema or database API is implemented.
+Indexes support newest-first scan listing, status/target filtering, and per-scan results retrieval.
+
+## Repository bounds and API
+
+The repository retains at most 100 scan records in the current process repository. When full, adding a scan evicts the oldest terminal record and its results; it does not evict active jobs. `GET /api/scans` returns newest-first summaries and supports bounded `limit` (1–100), `offset`, target substring `search`, and lifecycle `status` filters. Existing create, status, results, and cancellation contracts remain unchanged. The history page obtains detailed per-target outcomes through the existing results endpoint.
+
+## Explicit limits
+
+- This schema does not define general retention by age, backup, restore, or user deletion policy.
+- Container volume configuration is not implemented; deployments must provide a writable mounted path before container use.
+- The 100-record repository cap bounds retained history. A broader retention configuration is not implemented.
+- SQLite persistence applies only to scanner history. Other frontend modules remain sample/local prototype data unless separately integrated.

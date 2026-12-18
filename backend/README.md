@@ -1,6 +1,6 @@
 # Network Ping Scanner Backend — Milestone 1
 
-**Status:** Backend source implements a local API for bounded IPv4 ICMP scans. The frontend Scanner page is integrated with health, create, status, results, and cancel endpoints. Runtime verification depends on checks recorded for the current environment. Jobs and results are held in memory and disappear when the process stops.
+**Status:** Backend source implements a local API for bounded IPv4 ICMP scans and SQLite-backed scan history. Active asyncio task handles remain in memory; scan metadata and completed probe results persist across restarts. The Scanner and Scan History pages use the corresponding API routes.
 
 ## Requirements
 
@@ -43,8 +43,9 @@ Optional environment overrides are read at process startup:
 | `NPS_MAX_CONCURRENCY` | `64` | 1–128 |
 | `NPS_MAX_TARGETS` | `256` | 1–4096 |
 | `NPS_MAX_ACTIVE_SCANS` | `2` | 1–16 |
+| `NETWORK_SCANNER_DATABASE_PATH` | `backend/data/scanner.sqlite3` | SQLite file path; relative paths resolve from the backend process working directory |
 
-Each request may choose timeout from 100 ms through the configured maximum and concurrency from 1 through the configured maximum. Values above the configured target cap are rejected before address expansion. The in-memory repository retains at most 100 jobs, evicting the oldest terminal job when full.
+Each request may choose timeout from 100 ms through the configured maximum and concurrency from 1 through the configured maximum. Values above the configured target cap are rejected before address expansion. The repository retains at most 100 jobs per process, evicting the oldest terminal job when full. SQLite stores records and probe results; active task handles are not persisted. On restart, queued/running/cancelling records are marked failed with `interrupted_by_restart`, retaining completed results.
 
 ## API
 
@@ -94,6 +95,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/scans -ContentType
 - `GET /api/scans/{scan_id}` returns target, lifecycle status, total/completed/responding counts, start time and completion time.
 - `GET /api/scans/{scan_id}/results` returns `ip_address`, `outcome`, nullable `response_time_ms`, UTC `timestamp`, and nullable error code for each completed target.
 - `POST /api/scans/{scan_id}/cancel` cooperatively cancels queued/in-flight work.
+- `GET /api/scans?search=<target>&status=<status>&limit=50&offset=0` lists history newest first. `limit` is bounded to 1–100; search matches the target and status accepts scanner lifecycle states.
 
 Outcomes are `response`, `no_response`, and `error`. `no_response` means no ICMP echo reply arrived within the probe deadline; it does not prove the host is offline. Probe status is independent of any service/port availability.
 
@@ -111,8 +113,8 @@ Tests mock the subprocess boundary, so they do not require network access. They 
 
 ## Limitations
 
-- This milestone is IPv4 ICMP only; no IPv6, TCP, ARP/MAC, PTR, monitoring, alerts, database, or frontend integration.
-- In-memory jobs/results are lost on restart; at most 100 jobs are retained during a process run.
+- This milestone is IPv4 ICMP only; no IPv6, TCP, ARP/MAC, PTR, recurring monitoring, alerts, or persistence for other modules.
+- At most 100 jobs are retained by the repository; the oldest terminal record and associated results are deleted when that cap is reached. Active jobs are not evicted.
 - A subprocess `ping` is platform/locale dependent. Windows is the intended initial platform; Linux/macOS branches require independent validation. ICMP permissions and routing can differ by OS and environment.
 - The service is intended for local trusted use. Do not expose it to an untrusted LAN or the public internet. Scan only networks you own or have permission to inspect.
 - For direct local use, bind to `127.0.0.1`; deployment networking and container access will be addressed in a later milestone.
@@ -127,8 +129,10 @@ npm install
 npm run dev
 ```
 
-The Scanner page calls health, scan create, status, results, and cancel endpoints. Its API base URL is configured centrally with `VITE_API_BASE_URL`; copy `frontend/.env.example` to `frontend/.env.local` to override the default `http://127.0.0.1:8000`. Restart Vite after changing environment values. This is a public browser setting and must not contain secrets.
+The Scanner page calls health, scan create, status, results, and cancel endpoints. Scan History calls the history list and results endpoints. Its API base URL is configured centrally with `VITE_API_BASE_URL`; copy `frontend/.env.example` to `frontend/.env.local` to override the default `http://127.0.0.1:8000`. Restart Vite after changing environment values. This is a public browser setting and must not contain secrets.
 
 While queued or running, the page refreshes status and results every 1.5 seconds and stops polling at a terminal state. Progress is completed targets divided by total targets. No timer-based progress or sample results are shown. Cancellation is reported only after the API confirms the resulting state. `no_response` is shown as “No ICMP response,” not proof that a host is offline. PTR lookup, durable history, pause/resume, and other page integrations are not implemented.
 
 The app's CORS allowlist is configured with `NPS_CORS_ORIGINS`, a comma-separated list of exact origins with no wildcard. Defaults include this Vite project's `http://localhost:3000` origin and the conventional Vite `http://localhost:5173` origin, plus their `127.0.0.1` forms. CORS does not change the backend's loopback-only binding in the documented local command.
+
+For database layout, restart behavior, and repository bounds, see [DATABASE_SCHEMA.md](../docs/DATABASE_SCHEMA.md).
