@@ -4,7 +4,7 @@
 
 Network Ping Scanner is an open-source, beginner-friendly local network monitoring/scanning application. It aims to help users learn about network discovery and host availability. The agreed deployment direction is Docker-first local execution using Docker Compose, with a React + Vite frontend container and Python scanner/backend container. GHCR prebuilt images are intended for normal users. No mandatory login, registration, accounts, or cloud database.
 
-The frontend UI is reported complete for 11 pages; source contains 12 page components/routes, and the remaining page is not identified in project notes. Backend, scanner, APIs, and frontend/backend communication are not implemented. The full application is not integrated or verified. Docker deployment is not implemented. Keep this status accurate in project documentation.
+The frontend UI is reported complete for 11 pages; source contains 12 page components/routes, and the remaining page is not identified in project notes. Backend Milestone 1 now has source for a new FastAPI health and bounded IPv4 ICMP scan API with in-memory jobs/results; runtime verification is still pending. Frontend/backend communication is not implemented. The full application is not integrated or verified. Docker deployment is not implemented. Keep this status accurate in project documentation.
 
 ## Product and architecture guidance
 

@@ -1,161 +1,43 @@
-# Frontend API and UI Mapping
+# Frontend Page and Integration Audit
 
-**Status:** Historical, unimplemented UI-to-REST design draft. The frontend currently has no HTTP API client, and none of the route names below are verified backend endpoints. Do not implement or document them as supported until they are compared with actual Python scanner/backend source and an approved API contract. They describe mock UI needs only; local Docker deployment details (ports, service names, origins) are not yet defined.
----
+**Status:** Frontend source audit, 2026-12-18; new backend implementation is documented in [backend README](../backend/README.md). Frontend has no API client and remains mock-driven. Audit covers all 12 page components routed in `frontend/src/App.tsx`; project notes' 11-page milestone does not reconcile with source.
 
-## 1. Global Application Shell (`src/components/Layout.tsx` & `src/context/NocContext.tsx`)
+## Current frontend state
 
-| Page / Component | UI Element | User Action | HTTP Method | API Endpoint | Notes / Query Params |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| Global Shell (`Layout`) | App Boot / Hydration | Load initial alerts badge & settings | `GET` | `/api/settings` | Hydrates `NocSettings` |
-| Global Shell (`Layout`) | Unread Alerts Bell Badge | Load / refresh unread count | `GET` | `/api/alerts` | Reads `data.summary.unreadCount` (`status !== 'Resolved'`) |
-| Global Shell (`Layout`) | Engine Connection Pill | Load / click to verify collector health | `GET` | `/api/health` | Replaces `cycleBackendStatus` preview mock |
-| Global Shell (`Layout`) | Global Quick Search Input | Type IP, hostname, or subnet (`>= 1` char) | `GET` | `/api/search` | `?q={query}&deviceLimit=4&networkLimit=3` |
-| Global Shell (`Layout`) | Quick Search Result (Device) | Click device row | â€” | *Client Navigation* | Sets `selectedDeviceIp`, navigates to `devices` (`GET /api/devices/:ip`) |
-| Global Shell (`Layout`) | Quick Search Result (Subnet) | Click subnet row | â€” | *Client Navigation* | Navigates to `networks` (`GET /api/networks`) |
-| Global Shell (`Layout`) | Sidebar Toggle / Mobile Drawer / Theme Toggle | Click collapse, menu, or sun/moon | â€” | *Client UI Preference* | Persisted in `localStorage` (`sidebarCollapsed`, `theme`) |
+The application is a React + Vite UI. `NocContext.tsx` seeds devices, networks, scans, alerts, monitoring events, reports and settings from `mockData.ts`. Some mock entities/settings persist in browser `localStorage`. There is no HTTP client. Simulated scan progress uses a timer; live-monitor latency uses random values; sample charts and rows are static. Other interactions update local state, navigate, change a preview state, or download browser-generated sample files.
 
----
+FastAPI, SQLite, collector health, backend connection, persisted scan history, real monitoring, and topology claims found in UI copy are not verified implementation. Date filters on Alerts and Scan History appear in the UI but are not applied by their current filtering logic. Keep those distinctions while integrating.
 
-## 2. Page-by-Page Mapping
+## Page audit and actual networking work needed
 
-### 2.1 Operations Overview (`src/pages/DashboardPage.tsx`)
+“Networking work” here means probes against user-selected network targets. Most pages need backend data derived from prior probes, but must not themselves initiate new traffic on page load.
 
-| Page | UI Component | User Action | HTTP Method | API Endpoint |
-| :--- | :--- | :--- | :--- | :--- |
-| Dashboard | 5 KPI Cards, Active Alerts, Recent Scans, Hosts Table | Load page | `GET` | `/api/dashboard/summary` |
-| Dashboard | Network Activity & Latency Trends Chart | Load / toggle `Latency (ms)` vs `Active Hosts` / toggle `2h`, `12h`, `24h` | `GET` | `/api/dashboard/trends?range={range}&metric={metric}` |
-| Dashboard | Collector Engine Status Card (`Test State` button) | Click `Test State` | `GET` | `/api/health` |
-| Dashboard | Active Alerts Card (`Acknowledge` button) | Click `Acknowledge` on an `Open` alert | `PATCH` | `/api/alerts/:id/acknowledge` |
-| Dashboard | Quick Action Buttons (`Live Monitor`, `New Subnet Scan`, `Configure`, `View All`, etc.) | Click navigation buttons/rows | â€” | *Client Navigation* (routes to target page) |
+| Page | UI only / interactions | Actual probe or backend work needed | Data/API requirement |
+|---|---|---|---|
+| Dashboard (Operations Overview) | KPIs, trend controls/hover, navigation, preview backend status, alert acknowledge button | **No new probe on page load.** Read current/recent scan and monitor observations. Acknowledge is a local data operation, not network probing. | Summary and time-series queries; bounded recent scans/devices/alerts; health check. |
+| Network Scanner (ICMP Discovery) | Mode/target/timeout/concurrency/PTR inputs; preview state tabs; progress/results/filter/sort; pause/resume/cancel buttons; CSV export | **Start one explicit ICMP sweep** of a validated single IPv4, IPv4 range or CIDR target. Optional PTR resolution is DNS lookup, not a probe. Stop/cancel must halt queued/in-flight work cooperatively. No subnet traffic until user starts. | Create async scan, poll job, read paged results, cancel, export. Pause is optional pending scheduler support. |
+| Device Inventory | KPI/table, search/status filter/IP sort/page selection, mock 12-probe history and RTT sparkline, inspect/navigation | **No probe merely by viewing inventory.** Selected “ping in scanner” launches an explicit one-host scan. The 12-probe matrix/history requires actual retained probe samples. | Observed-device list/detail, optional sample history; reuse scan creation for explicit one-host action. |
+| Managed Subnets & VLANs | Profile CRUD form/search/confirm; capacity display; row scan button | **No automatic probe on CRUD or page load.** Scan button explicitly starts a CIDR scan. Validate CIDR; profile save itself does not imply discovery. | Network profile CRUD; start scan using same scan API. Derived capacity/network address should be computed server side. |
+| Logical Subnet Topology | Mock node graph, subnet select, focus node, zoom/reset, inspect, scan subnet/host buttons | **No topology protocol is implemented.** ICMP scan can identify responses only; it cannot discover physical links/VLANs. Scan buttons start explicit scan jobs. Render only a subnet grouping view from observed addresses; do not invent edges. | Read networks and latest observed devices grouped by subnet; reuse scan API for explicit probes. Zoom/focus are browser-only. |
+| Continuous Live Monitor | Target-group/interval controls, random waveform, KPIs/table/event stream, preview states, start/stop/reconnect | **Repeated scheduled probes** for explicitly selected bounded targets while active. Each tick emits outcomes; threshold rules may derive events/alerts. Stopping cancels future ticks and drains/cancels active probes. Reconnect/inspect UI is not a probe unless user starts monitor. | Start/status/stop monitor session; recent samples/events; bounded delivery by polling or SSE. One active session initially. |
+| Availability & Uptime History | Range buttons/custom dates/apply, KPI charts/hover and table | **No additional probe.** Aggregates only past monitor/scan observations; do not retroactively probe to fill data. | Summary/device aggregates with coverage and sample counts for selected time window. Requires retained timestamped results. |
+| Alerts & Threshold Events | Severity/status tabs, search/date, select, acknowledge/resolve | **No new probe.** Alerts are derived from monitoring/scan outcomes and explicit threshold policy. Acknowledge/resolve update local alert lifecycle only. | List/detail and status mutation; event rule engine consumes probe outcomes. |
+| Scan History Archive | Search/status/type/date, selection, rerun, CSV/JSON download, preview state controls | **No new probe on read/export.** Rerun explicitly submits the prior target as a new scan. | Persisted scan list/detail/results/export; requires scan history storage. |
+| Network Analytics | Range/custom date controls, 4 charts, hover, navigate | **No new probe.** Aggregate retained scan/monitor samples and network profile data. | Bounded time-bucket analytics query; coverage and sample counts. |
+| Report Management | Type/network/date/include-details form, generate, select, preview, browser export | **No probe unless report definition explicitly requests a new scan (not currently indicated).** Generate a snapshot/export from already recorded data. | Generate/list/detail/export report; can be on-demand, with saved report metadata only if report history is desired. |
+| System Settings | Backend URL, timeout/concurrency/PTR/interval/threshold inputs; save, fake health cycle, theme and reset | **No network probe from saving settings.** “Connection preview” should become a real API health/readiness read, not a scan. Theme is local UI preference. | Read/update validated backend-owned settings and health. Do not provide a destructive sample reset against actual data. |
 
-### 2.2 ICMP Network Discovery Scanner (`src/pages/NetworkScannerPage.tsx`)
+## Cross-cutting frontend-only elements
 
-| Page | UI Component | User Action | HTTP Method | API Endpoint |
-| :--- | :--- | :--- | :--- | :--- |
-| Network Scanner | Scan Configuration Form (`Single IP` / `IP Range` / `CIDR Subnet`, Target, Timeout, Concurrency, PTR Lookup) | Click `Start Scan` | `POST` | `/api/scans` |
-| Network Scanner | Progress Telemetry Panel & Live Discovery Results Table | Poll while `status` is `Running` or `Paused` | `GET` | `/api/scans/:scanId` |
-| Network Scanner | `Pause Scan` Button | Click `Pause Scan` | `POST` | `/api/scans/:scanId/pause` |
-| Network Scanner | `Resume Scan` Button | Click `Resume Scan` | `POST` | `/api/scans/:scanId/resume` |
-| Network Scanner | `Cancel Scan` Button | Click `Cancel Scan` | `POST` | `/api/scans/:scanId/cancel` |
-| Network Scanner | Results Search & IP Sort (`Asc` / `Desc`) | Type filter or click `IP Asc/Desc` | `GET` | `/api/scans/:scanId?q={q}&sort={ip_asc|ip_desc}` |
-| Network Scanner | `Export CSV` Button | Click `Export CSV` | `GET` | `/api/scans/:scanId/export?format=csv` |
-| Network Scanner | `Retry Connection` Error Button | Click `Retry Connection` | `GET` | `/api/health` |
-| Network Scanner | `Clear Configuration` Button | Click `Clear Configuration` | â€” | *Client Form Reset* |
+Route navigation, responsive sidebar/drawer, theme, zoom, chart hover, selection, sorting, filtering over loaded bounded rows, modal/toast/loading/empty/error presentation, and browser download mechanics are frontend responsibilities. Shared `Layout` global search currently filters mock devices/networks; it may remain client-side for loaded rows or use a bounded search endpoint. Shared UI components (`DataTable`, `Pagination`, `MetricCard`, `ChartCard`, `PageHeader`, `SearchInput`, state components, badges) do not imply backend endpoints.
 
-### 2.3 Device Inventory (`src/pages/DevicesPage.tsx`)
+## Mismatches and integration gaps
 
-| Page | UI Component | User Action | HTTP Method | API Endpoint |
-| :--- | :--- | :--- | :--- | :--- |
-| Devices | 4 Summary KPIs & Discovered Endpoints Table | Load page / switch status tab (`all`, `responding`, `degraded`, `no-response`) / search / sort IP / change page (`pageSize=8`) | `GET` | `/api/devices?status={status}&q={q}&sortDir={asc|desc}&page={page}&pageSize=8` |
-| Devices | Device Row Selection | Click any row in Discovered Endpoints table | `GET` | `/api/devices/:ip` |
-| Devices | Device Inspector (`Ping Host in Scanner` button) | Click `Ping Host in Scanner` | `POST` | `/api/scans` (or `/api/devices/:ip/ping` + navigate to `scanner`) |
-
-### 2.4 Managed Subnets & VLANs (`src/pages/NetworksPage.tsx`)
-
-| Page | UI Component | User Action | HTTP Method | API Endpoint |
-| :--- | :--- | :--- | :--- | :--- |
-| Networks | 4 Summary KPIs & Configured Subnets Table | Load page / type in search (`Filter subnet or CIDRâ€¦`) | `GET` | `/api/networks?q={q}` |
-| Networks | `Add Subnet Profile` Form | Submit new subnet (`Add Subnet`) | `POST` | `/api/networks` |
-| Networks | `Edit Subnet Profile` Form | Click pencil icon -> edit fields -> submit (`Save Changes`) | `PUT` | `/api/networks/:id` |
-| Networks | `Delete Subnet Profile` Modal | Click trash icon -> confirm `Delete Subnet` | `DELETE` | `/api/networks/:id` |
-| Networks | Inline `Scan` Button | Click `Scan` on a subnet row | `POST` | `/api/scans` (after navigating to `scanner` with `net.cidr`) |
-
-### 2.5 Logical Subnet Topology (`src/pages/TopologyPage.tsx`)
-
-| Page | UI Component | User Action | HTTP Method | API Endpoint |
-| :--- | :--- | :--- | :--- | :--- |
-| Topology | Subnet Selector Bar & Interactive Node Graph | Load page / click any subnet tab | `GET` | `/api/topology?subnet={cidr}` |
-| Topology | Host Node Card | Click host node card in graph | `GET` | `/api/devices/:ip` |
-| Topology | `Scan Subnet` / `Re-Probe Host` Buttons | Click `Scan Subnet` or `Re-Probe Host` | `POST` | `/api/scans` (or `/api/devices/:ip/ping` + navigate to `scanner`) |
-| Topology | Zoom In / Out / Reset Controls | Click `-`, `+`, maximize icons | â€” | *Client Canvas Transform* |
-
-### 2.6 Continuous Live Monitor (`src/pages/LiveMonitorPage.tsx`)
-
-| Page | UI Component | User Action | HTTP Method | API Endpoint |
-| :--- | :--- | :--- | :--- | :--- |
-| Live Monitor | Controls Bar, 4 KPIs, Live RTT Waveform, Monitored Devices Table | Load page / poll every `intervalSec` while `active` | `GET` | `/api/monitor/status` |
-| Live Monitor | Monitoring Event Stream | Load / poll live threshold & ping events | `GET` | `/api/monitor/events?limit=12` |
-| Live Monitor | `Start Monitoring` Button | Click `Start Monitoring` (with selected Target Group & Ping Interval) | `POST` | `/api/monitor/start` |
-| Live Monitor | `Stop Monitoring` Button | Click `Stop Monitoring` | `POST` | `/api/monitor/stop` |
-| Live Monitor | `Reconnect` Error Banner Button | Click `Reconnect` | `GET` | `/api/health` (followed by `POST /api/monitor/start`) |
-| Live Monitor | `Inspect` Row Action | Click `Inspect` on device row | â€” | *Client Navigation* (`devices` -> `GET /api/devices/:ip`) |
-
-### 2.7 Availability & Uptime History (`src/pages/AvailabilityPage.tsx`)
-
-| Page | UI Component | User Action | HTTP Method | API Endpoint |
-| :--- | :--- | :--- | :--- | :--- |
-| Availability | 4 KPIs, Availability & Check Outcomes Bar Chart, Latency Baseline Chart | Load page / click `24 Hours`, `7 Days`, `30 Days` / click `Apply Range` with `startDate` & `endDate` | `GET` | `/api/availability/summary?range={range}&startDate={start}&endDate={end}` |
-| Availability | Device Availability Records Table | Load page / change timeframe | `GET` | `/api/availability/devices?range={range}&startDate={start}&endDate={end}` |
-
-### 2.8 Alerts & Threshold Events (`src/pages/AlertsPage.tsx`)
-
-| Page | UI Component | User Action | HTTP Method | API Endpoint |
-| :--- | :--- | :--- | :--- | :--- |
-| Alerts | 4 KPIs & Incident Queue Table | Load page / switch tab (`All`, `Critical`, `Warning`, `Info`, `Acknowledged`, `Resolved`) / search / change date | `GET` | `/api/alerts?tab={tab}&q={q}&date={date}` |
-| Alerts | Alert Row Selection | Click alert row | `GET` | `/api/alerts/:id` |
-| Alerts | `Ack` (Row) / `Acknowledge` (Inspector) | Click acknowledge button | `PATCH` | `/api/alerts/:id/acknowledge` |
-| Alerts | `Resolve` (Row) / `Resolve` (Inspector) | Click resolve button | `PATCH` | `/api/alerts/:id/resolve` |
-
-### 2.9 Scan History Archive (`src/pages/ScanHistoryPage.tsx`)
-
-| Page | UI Component | User Action | HTTP Method | API Endpoint |
-| :--- | :--- | :--- | :--- | :--- |
-| Scan History | 4 KPIs & Archived Sweeps Table | Load page / search / change `statusFilter`, `typeFilter`, or `filterDate` | `GET` | `/api/scans?q={q}&status={status}&type={type}&date={date}` |
-| Scan History | Scan Row Selection | Click scan row | `GET` | `/api/scans/:scanId` |
-| Scan History | `CSV` Export Button | Click `CSV` in inspector | `GET` | `/api/scans/:scanId/export?format=csv` |
-| Scan History | `JSON` Export Button | Click `JSON` in inspector | `GET` | `/api/scans/:scanId/export?format=json` |
-| Scan History | `Re-Run Target in Scanner` Button | Click re-run button | `POST` | `/api/scans` (navigates to `scanner`) |
-| Scan History | `Retry Query` Error Button | Click `Retry Query` | `GET` | `/api/scans` |
-
-### 2.10 Network Analytics (`src/pages/AnalyticsPage.tsx`)
-
-| Page | UI Component | User Action | HTTP Method | API Endpoint |
-| :--- | :--- | :--- | :--- | :--- |
-| Analytics | 4 KPIs & 4 Telemetry Charts (Latency, Pass/Fail, Discovery, Subnet Distribution) | Load page / select `24 Hours`, `7 Days`, `30 Days`, `Custom` / change `customStart` & `customEnd` | `GET` | `/api/analytics?range={range}&startDate={start}&endDate={end}` |
-| Analytics | `View Subnets` Button | Click `View Subnets` | â€” | *Client Navigation* (routes to `networks`) |
-
-### 2.11 Report Management (`src/pages/ReportsPage.tsx`)
-
-| Page | UI Component | User Action | HTTP Method | API Endpoint |
-| :--- | :--- | :--- | :--- | :--- |
-| Reports | Report History Table | Load page | `GET` | `/api/reports` |
-| Reports | `Generate New Report` Form (`Report Type`, `Target Network`, `Date Range`, `Summary + Rows`) | Submit `Generate` | `POST` | `/api/reports` |
-| Reports | Report Row Selection | Click report row | `GET` | `/api/reports/:id` |
-| Reports | Preview Panel `CSV` Button | Click `CSV` | `GET` | `/api/reports/:id/export?format=csv` |
-| Reports | Preview Panel `JSON` Button | Click `JSON` | `GET` | `/api/reports/:id/export?format=json` |
-
-### 2.12 System Settings (`src/pages/SettingsPage.tsx`)
-
-| Page | UI Component | User Action | HTTP Method | API Endpoint |
-| :--- | :--- | :--- | :--- | :--- |
-| Settings | Settings Form Load | Open page | `GET` | `/api/settings` |
-| Settings | `Save Settings` Form Submit (`backendUrl`, `defaultTimeoutMs`, `defaultConcurrency`, `pingIntervalSec`, `degradedThresholdMs`, `ptrLookupDefault`) | Click `Save Settings` | `PUT` | `/api/settings` |
-| Settings | `Cycle` Connection Preview Button | Click to verify live engine connection | `GET` | `/api/health` |
-| Settings | `Reset Sample Data` Confirmation Modal | Click `Reset Sample Data` -> confirm `Restore Defaults` | `POST` | `/api/settings/reset` |
-| Settings | `Console Appearance` Dark/Light Button | Click theme button | â€” | *Client UI Preference* (`localStorage`) |
-
----
-
-## 3. Complete Frontend Mock Data Replacement Matrix
-
-Every static/mock dataset currently residing in `src/data/mockData.ts`, `src/pages/*.tsx`, and `src/context/NocContext.tsx` should be replaced as follows when integrating the frontend with the backend:
-
-| Frontend Location | Hardcoded Symbol / Static Data | Replacement Backend Endpoint |
-| :--- | :--- | :--- |
-| `src/data/mockData.ts` | `INITIAL_DEVICES` (12 static `DeviceRecord` items) | `GET /api/devices` & `GET /api/devices/:ip` |
-| `src/data/mockData.ts` | `INITIAL_SCAN_RESULTS` (5 static `ScanHostResult` items) | `GET /api/scans/:scanId` (`data.results`) |
-| `src/data/mockData.ts` | `INITIAL_NETWORKS` (4 static `SavedNetwork` items) | `GET /api/networks` |
-| `src/data/mockData.ts` | `INITIAL_SCAN_HISTORY` (5 static `ScanRecord` items) | `GET /api/scans` |
-| `src/data/mockData.ts` | `INITIAL_ALERTS` (5 static `AlertRecord` items) | `GET /api/alerts` |
-| `src/data/mockData.ts` | `INITIAL_MONITORING_EVENTS` (3 static `MonitoringEvent` items) | `GET /api/monitor/events` |
-| `src/data/mockData.ts` | `INITIAL_AVAILABILITY_ROWS` (3 static `AvailabilityDeviceRow` items) | `GET /api/availability/devices` |
-| `src/data/mockData.ts` | `INITIAL_REPORTS` (3 static `ReportRecord` items) | `GET /api/reports` |
-| `src/data/mockData.ts` | `DEFAULT_SETTINGS` (`NocSettings` defaults) | `GET /api/settings` |
-| `src/pages/DashboardPage.tsx` | `TREND_SERIES` (`2h`, `12h`, `24h` static arrays), hardcoded `142` / `8` fallback counts, static `hardcoded database health Â· Healthy` string | `GET /api/dashboard/trends` & `GET /api/dashboard/summary` & `GET /api/health` |
-| `src/pages/NetworkScannerPage.tsx` | Simulated `setInterval` progress timer (`+8%` / `450ms`), hardcoded `totalHosts = 254`, `displayResponding = 48` | `POST /api/scans` + polling `GET /api/scans/:scanId` |
-| `src/pages/LiveMonitorPage.tsx` | Hardcoded `targetGroup` options, `rttSeries` `Math.random()` interval, hardcoded `12`/`10`/`2` device counts | `GET /api/monitor/status` & `POST /api/monitor/start` & `POST /api/monitor/stop` |
-| `src/pages/AvailabilityPage.tsx` | `RANGE_METRICS` (`24h`, `7d`, `30d`, `custom`), `AVAILABILITY_BARS`, hardcoded SVG polyline points (`52,104 ...`) | `GET /api/availability/summary` & `GET /api/availability/devices` |
-| `src/pages/AnalyticsPage.tsx` | `RANGE_DATA` (`24h`, `7d`, `30d`, `custom` static KPIs, latency points, response bars, discovery points) | `GET /api/analytics` |
-| `src/pages/ScanHistoryPage.tsx` | Hardcoded base KPI offsets (`48 + extraScans`, `43 + extraScans`, `Failed Scans: 2`, `Unique Hosts: 142`) | `GET /api/scans` (`data.summary`) |
-| `src/context/NocContext.tsx` | `localStorage` persistence (`STORAGE_KEY = 'network_ping_scanner_noc_v1'`) for `networks`, `scanHistory`, `alerts`, `reports`, `settings`, plus `cycleBackendStatus` mock cycler | Real API calls (`GET/POST/PUT/PATCH/DELETE`); keep `localStorage` only for `theme` & `sidebarCollapsed` (and optional `backendUrl`) |
+- Source has 12 routes, not 11; no page is identified as excluded from the reported milestone.
+- Every page remains mock/UI-only and is not yet connected to the new API. The original scanner source is permanently unavailable; the new engine must not assume its interface or capabilities.
+- UI expects MAC, hostnames, per-host response history, topology, availability, alerts and saved reports. ICMP alone cannot supply MAC or physical topology; PTR can supply a name only when lookup succeeds and should be marked as a reverse lookup. Historical UI requires actual retained samples.
+- A timeout is `no_response`, not proof a host is offline. “Degraded”, availability and SLA require explicit rules, coverage, and time-window semantics.
+- Frontend input limits are not server security limits; enforce target/concurrency/timeout/rate/queue bounds server-side.
+- Browser localStorage currently stores prototype data. It is not a durable or authoritative device/scan store.
+- Date filter controls exist on alerts/history but current filtering ignores them; align behavior when integrating.
+- Backend URL is editable, but no deployment origin/proxy decision exists. A local-only app should avoid unnecessary cross-origin exposure/configuration.
