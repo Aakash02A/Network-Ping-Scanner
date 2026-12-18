@@ -32,6 +32,19 @@ def test_health(tmp_path) -> None:
     }
 
 
+def test_inventory_mutation_cors_preflight(tmp_path) -> None:
+    with make_client(tmp_path / "cors.sqlite3") as client:
+        for method in ("PATCH", "DELETE"):
+            response = client.options("/api/devices/example", headers={
+                "Origin": "http://localhost:3000",
+                "Access-Control-Request-Method": method,
+                "Access-Control-Request-Headers": "content-type",
+            })
+            assert response.status_code == 200
+            assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+            assert method in response.headers["access-control-allow-methods"]
+
+
 def test_scan_create_status_and_results(tmp_path) -> None:
     with make_client(tmp_path / "scan.sqlite3") as client:
         created = client.post("/api/scans", json={"target": "192.168.1.10"})

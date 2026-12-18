@@ -1,6 +1,6 @@
 # Network Ping Scanner Backend — Milestone 1
 
-**Status:** Backend source implements a local API for bounded IPv4 ICMP scans and SQLite-backed scan history. Active asyncio task handles remain in memory; scan metadata and completed probe results persist across restarts. The Scanner and Scan History pages use the corresponding API routes.
+**Status:** Backend source implements bounded IPv4 ICMP scanning, SQLite scan history and observed-device/network inventory. Active asyncio task handles remain in memory. Scanner, Scan History, Devices, and Networks pages use the corresponding API routes.
 
 ## Requirements
 
@@ -97,6 +97,40 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/scans -ContentType
 - `POST /api/scans/{scan_id}/cancel` cooperatively cancels queued/in-flight work.
 - `GET /api/scans?search=<target>&status=<status>&limit=50&offset=0` lists history newest first. `limit` is bounded to 1–100; search matches the target and status accepts scanner lifecycle states.
 
+### Devices and observations
+
+```http
+GET /api/devices?search=127.0.0.1&observed_status=response&sort_by=last_seen&sort_order=desc&limit=50&offset=0
+GET /api/devices/{device_id}
+GET /api/devices/{device_id}/history?limit=50&offset=0
+PATCH /api/devices/{device_id}
+Content-Type: application/json
+
+{"name":"Gateway","description":"User supplied note"}
+```
+
+`GET /api/devices` returns `{items,total,counts,limit,offset}`. Search matches IP, user name, or optional hostname. `observed_status` accepts `response`, `no_response`, or `probe_error`; `sort_by` accepts `first_seen` or `last_seen`, with `asc`/`desc` order. Pagination limit is 1–100. A device is created only from a real `response` scan result. Subsequent responses update successful timestamps/RTT; no-response and error outcomes add observations and change the latest observed outcome without deleting the device or claiming it is offline. User-editable metadata is limited to `name` and `description`; hostname, MAC, and vendor remain null unless a future verified source populates them. `DELETE /api/devices/{device_id}` removes inventory metadata/observations/associations while preserving original scan history/results.
+
+### Network profiles
+
+```http
+GET /api/networks?search=office
+POST /api/networks
+Content-Type: application/json
+
+{"name":"Office LAN","cidr":"192.168.1.0/24","description":"Local profile"}
+
+GET /api/networks/{network_id}
+PATCH /api/networks/{network_id}
+Content-Type: application/json
+
+{"description":"Updated note"}
+
+DELETE /api/networks/{network_id}
+```
+
+Network responses include `device_count` and up to 20 actual associated device previews. CIDRs must be valid IPv4 network/prefix values; host bits are normalized to the canonical network address. Duplicate canonical CIDRs return HTTP 409; invalid IPv4 CIDRs return HTTP 422. Profiles associate devices only when a successful scan observation's IP is contained by both its validated scan target and the configured CIDR. Creating/updating a profile reconciles associations from retained successful observations. Deleting a profile removes its join rows but preserves device and scan records.
+
 Outcomes are `response`, `no_response`, and `error`. `no_response` means no ICMP echo reply arrived within the probe deadline; it does not prove the host is offline. Probe status is independent of any service/port availability.
 
 Malformed/unsupported targets and bound violations return HTTP 422; unknown scan IDs return 404; active scan limit returns 429. Request validation failures use HTTP 422. No shell command or executable path is accepted from the API.
@@ -109,11 +143,11 @@ From `backend/` run:
 python -m pytest -q
 ```
 
-Tests mock the subprocess boundary, so they do not require network access. They cover target parsing and limits, API lifecycle and error responses, and scanner response/no-response/timeout/missing executable/permission handling.
+Tests mock the subprocess boundary and use temporary SQLite files, so the automated suite does not require network access or modify the configured user database. They cover scan target parsing and limits, API lifecycle and errors, SQLite initialization/restart, inventory CRUD, scan-to-inventory association and idempotency, search/filter/sort/pagination, and scanner response/no-response/error handling.
 
 ## Limitations
 
-- This milestone is IPv4 ICMP only; no IPv6, TCP, ARP/MAC, PTR, recurring monitoring, alerts, or persistence for other modules.
+- Scanning is IPv4 ICMP only; no IPv6, TCP, ARP/MAC discovery, PTR lookup, recurring monitoring, or alerts are implemented. The inventory does not invent hostnames, MAC/vendor identity, device types, or topology.
 - At most 100 jobs are retained by the repository; the oldest terminal record and associated results are deleted when that cap is reached. Active jobs are not evicted.
 - A subprocess `ping` is platform/locale dependent. Windows is the intended initial platform; Linux/macOS branches require independent validation. ICMP permissions and routing can differ by OS and environment.
 - The service is intended for local trusted use. Do not expose it to an untrusted LAN or the public internet. Scan only networks you own or have permission to inspect.
@@ -129,9 +163,9 @@ npm install
 npm run dev
 ```
 
-The Scanner page calls health, scan create, status, results, and cancel endpoints. Scan History calls the history list and results endpoints. Its API base URL is configured centrally with `VITE_API_BASE_URL`; copy `frontend/.env.example` to `frontend/.env.local` to override the default `http://127.0.0.1:8000`. Restart Vite after changing environment values. This is a public browser setting and must not contain secrets.
+The Scanner page calls health, scan create, status, results, and cancel endpoints. Scan History calls scan history and results. Devices and Networks use their inventory/profile routes. Their API base URL is configured centrally with `VITE_API_BASE_URL`; copy `frontend/.env.example` to `frontend/.env.local` to override the default `http://127.0.0.1:8000`. Restart Vite after changing environment values. This is a public browser setting and must not contain secrets.
 
-While queued or running, the page refreshes status and results every 1.5 seconds and stops polling at a terminal state. Progress is completed targets divided by total targets. No timer-based progress or sample results are shown. Cancellation is reported only after the API confirms the resulting state. `no_response` is shown as “No ICMP response,” not proof that a host is offline. PTR lookup, durable history, pause/resume, and other page integrations are not implemented.
+While queued or running, the Scanner page refreshes status and results every 1.5 seconds and stops polling at a terminal state. Progress is completed targets divided by total targets. No timer-based progress or sample results are shown. Cancellation is reported only after the API confirms the resulting state. `no_response` is shown as “No ICMP response,” not proof that a host is offline. PTR lookup, pause/resume, and integrations for other prototype modules are not implemented.
 
 The app's CORS allowlist is configured with `NPS_CORS_ORIGINS`, a comma-separated list of exact origins with no wildcard. Defaults include this Vite project's `http://localhost:3000` origin and the conventional Vite `http://localhost:5173` origin, plus their `127.0.0.1` forms. CORS does not change the backend's loopback-only binding in the documented local command.
 

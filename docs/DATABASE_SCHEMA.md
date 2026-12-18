@@ -1,48 +1,55 @@
-# SQLite scan history schema
+# SQLite schema and persistence
 
-**Status:** Implemented in backend source. The database stores scan metadata and per-target probe outcomes only. It does not store inferred device identity, MAC addresses, topology, alerts, or monitoring samples.
+**Status:** SQLite scan history, device inventory, observations, networks, and device-network associations are implemented in backend source. This database does not infer device identity. `hostname`, `mac_address`, and `vendor` remain nullable and are not populated by ICMP.
 
-## Location and lifecycle
+## File and startup
 
-The default database file is `backend/data/scanner.sqlite3`, resolved from the backend package location. Set `NETWORK_SCANNER_DATABASE_PATH` to choose another SQLite file. Absolute paths are recommended for service/container deployments; relative overrides resolve against the process working directory. The parent directory is created at backend startup. SQLite foreign-key enforcement and WAL journaling are enabled.
+`NETWORK_SCANNER_DATABASE_PATH` selects the SQLite file. If unset, the default is `backend/data/scanner.sqlite3`, resolved from the backend package location. The containing directory is created at FastAPI startup. Each connection enables foreign keys and uses a 10 second SQLite connection timeout; WAL journaling is enabled during scan schema initialization.
 
-The database is initialized in FastAPI lifespan startup. Active asyncio task handles remain in memory. If the process restarts with a row in `queued`, `running`, or `cancelling`, startup changes it to `failed`, sets `fatal_error` to `interrupted_by_restart`, records completion time, and keeps all probe results written before interruption. This is an honest terminal record; the operation is not resumed.
+Startup initializes the existing `scans` and `scan_results` tables before the additive inventory tables. Initialization uses `CREATE TABLE/INDEX IF NOT EXISTS`, records inventory schema version 1, and checks/adds `devices.last_response_time_ms` and `devices.last_observed_at` if they are missing. It does not drop or rewrite scan history. A restart marks persisted queued/running/cancelling jobs failed with `interrupted_by_restart`; completed probe rows remain. Active asyncio task objects are memory-only.
 
-## Tables
+## Tables and relationships
 
-### `scans`
+### `scans` and `scan_results`
 
-| Column | Meaning |
-|---|---|
-| `scan_id` | Opaque primary key returned by existing scan API |
-| `target` | Canonical IPv4 address, range, or CIDR string |
-| `status` | Existing scan lifecycle state |
-| `total_targets` | Bounded target count |
-| `timeout_ms`, `concurrency` | Effective scan configuration |
-| `created_at`, `started_at`, `completed_at` | UTC ISO-8601 timestamps |
-| `fatal_error` | Nullable internal terminal error code |
+These existing tables retain the scan identifier, validated target, status/configuration/timestamps/error, and one result per IP per scan. `scan_results.scan_id` references `scans.scan_id` with cascade deletion; `(scan_id, ip)` is unique. Indexes cover creation time, status, target, and ordered per-scan results. The repository caps its in-process records at 100 and evicts the oldest terminal scan with its dependent results when full.
 
-### `scan_results`
+### `inventory_schema`
+
+`version` is the migration marker primary key; `applied_at` is UTC ISO-8601. Current inventory schema marker is version 1. Inventory initialization is additive and idempotent; the two later device columns are conditionally added with `ALTER TABLE`.
+
+### `devices`
 
 | Column | Meaning |
 |---|---|
-| `id` | Monotonic row identifier for result ordering |
-| `scan_id` | Foreign key to `scans`, cascade deleted |
-| `ip` | Probed IPv4 address; unique per scan |
-| `outcome` | `response`, `no_response`, or `error` |
-| `response_time_ms` | Nullable measured ICMP response time |
-| `timestamp` | UTC probe completion timestamp |
-| `error_code` | Nullable probe error code |
+| `device_id` | UUID-like opaque text primary key |
+| `ip_address` | Observed IPv4; unique |
+| `name`, `description` | User-editable nullable metadata |
+| `hostname`, `mac_address`, `vendor` | Optional; currently not discovered/populated |
+| `first_seen`, `last_seen` | Earliest/latest successful ICMP response timestamps |
+| `last_successful_response`, `last_response_time_ms` | Most recent successful probe timestamp and measured RTT |
+| `last_observed_at`, `observed_status` | Latest probe timestamp and outcome: `response`, `no_response`, or `probe_error` |
+| `source_scan_id` | Most recent successful scan reference; set null if that scan is evicted |
+| `created_at`, `updated_at` | Inventory row timestamps |
 
-Indexes support newest-first scan listing, status/target filtering, and per-scan results retrieval.
+The IP index/unique constraint prevents duplicate devices. Status and first/last seen indexes support list filtering and sorting. A device is created only after an actual `response` outcome. No-response and probe-error outcomes update an existing device's latest observed status and append history; they do not delete it or assert it is offline.
 
-## Repository bounds and API
+### `device_observations`
 
-The repository retains at most 100 scan records in the current process repository. When full, adding a scan evicts the oldest terminal record and its results; it does not evict active jobs. `GET /api/scans` returns newest-first summaries and supports bounded `limit` (1–100), `offset`, target substring `search`, and lifecycle `status` filters. Existing create, status, results, and cancellation contracts remain unchanged. The history page obtains detailed per-target outcomes through the existing results endpoint.
+Each observation includes `observation_id`, device/scan/result foreign keys, `outcome`, nullable `response_time_ms`, `observed_at`, and nullable `error_code`. Device/scan is unique, making scan processing idempotent. Device deletion cascades its inventory observations. Scan/result retention deletion cascades observations tied to that scan. Indexes cover device/time and scan.
 
-## Explicit limits
+### `networks`
 
-- This schema does not define general retention by age, backup, restore, or user deletion policy.
-- Container volume configuration is not implemented; deployments must provide a writable mounted path before container use.
-- The 100-record repository cap bounds retained history. A broader retention configuration is not implemented.
-- SQLite persistence applies only to scanner history. Other frontend modules remain sample/local prototype data unless separately integrated.
+`network_id` primary key; required `name`; canonical IPv4 `cidr` with a unique constraint; nullable `description`; `created_at` and `updated_at`. CIDR lookup is indexed. IPv4 CIDRs are validated and normalized with host bits cleared (`strict=False`). IPv6 and malformed CIDRs are rejected.
+
+### `device_networks`
+
+Joins device and network using a composite `(device_id, network_id)` primary key. It includes nullable `source_scan_id` and `associated_at`. Device/network deletes cascade to the association; scan eviction sets `source_scan_id` null while retaining a previously verified association. The association index starts with `network_id`.
+
+Association is created only for an actual successful result when (1) its IP is inside the already validated scan target and (2) the IP is inside the configured network CIDR. Creating/updating a network rebuilds links from retained successful observations whose source scan target also contains that IP. Overlapping configured CIDRs may each contain a device; no unrelated profile is assigned.
+
+## Transaction and retention behavior
+
+Scan metadata and each probe result are committed through SQLite transactions. Inventory processing for a terminal scan is one transaction and uses unique keys/upserts so repeated processing does not duplicate devices, associations, or observations. Device metadata changes, network profile mutations, and association rebuilding use transactions. Device deletion removes only inventory/observation/association rows; original scan rows/results are not deleted by that API. Network deletion removes its profile and association rows, not devices or scan history.
+
+The schema does not implement age-based retention, backup/restore, or an end-user data purge workflow. Container volume wiring is also not implemented; deployments must provide a writable persistent path.

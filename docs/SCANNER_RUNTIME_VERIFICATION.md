@@ -133,3 +133,38 @@ Live HTTP calls used only loopback targets and the temporary database. Backend t
 - Browser-driven Scan History verification is still blocked; this report distinguishes direct API verification and source inspection from visible frontend E2E.
 - Persistent scan history is now implemented, but it does not populate Devices, Networks, Availability, Alerts, Analytics, or Reports. Those modules remain outside this phase.
 - SQLite volume configuration, backup/restore, deletion, age-based retention, and deployment/container behavior are not implemented or verified.
+
+## Milestone 4 — Device and Network inventory verification
+
+**Date:** 2026-12-18. The checks below were performed after the inventory implementation and the CORS preflight fix for PATCH/DELETE.
+
+| Check | Status | Evidence |
+|---|---|---|
+| Verbose backend suite | **PASS** | Python 3.13.14: `python -m pytest -v` — **34 passed in 2.64s**. Tests use temporary database files and include PATCH/DELETE CORS preflight checks. |
+| Frontend lint/build | **PASS** | `npm.cmd run lint` passed. `npm.cmd run build` passed; existing Vite `__dirname` config-loader warning remains. |
+| Schema compatibility | **PASS** | Automated test initializes inventory tables over an existing scan schema and verifies existing scan row/result data survives repeated initialization. |
+| Health and existing scan API | **PASS** | Temporary updated backend returned healthy status. Real scan `127.0.0.1-127.0.0.3` completed with 3/3 responses; existing scan status/results routes returned completed status and three actual probe results. |
+| Device list/detail/history and filter/page/sort | **PASS** | Live API returned 3 devices; status filter and first-seen sort worked, `limit=1, offset=1` returned the second page, and detail/history returned the selected device and its scan observation. |
+| Device metadata update | **PASS** | `PATCH /api/devices/{id}` set a user-provided name/description. After backend restart, `GET /api/devices?search=Runtime` returned the metadata unchanged. |
+| Network create/list/detail/update/delete | **PASS** | Created `127.0.0.0/8`, read it by ID, partially updated its description, created/deleted an isolated second profile, and confirmed only the retained profile remained. Automated tests verify invalid IPv6 CIDR rejection and duplicate canonical CIDR conflict. |
+| Scan-to-inventory association | **PASS** | The three real loopback responders created three device rows and the configured `127.0.0.0/8` profile reported three associated devices. Device and network references remained after restart. |
+| Restart persistence | **PASS** | Stopped and restarted the updated backend using the same temporary SQLite file. Scan history, three device records, the updated metadata, the network profile, and its three associations remained available. |
+| Browser-rendered Devices/Networks verification | **BLOCKED** | The browser automation host was unavailable in this environment. Source/API/runtime checks do not establish that the open Vite page rendered or performed these actions. |
+| User-configured database safety | **PASS** | Runtime verification used `%TEMP%\nps-milestone4-final.sqlite3`; automated tests use per-test `tmp_path` databases. The project default/user database was not targeted. |
+
+### Runtime command
+
+```powershell
+$env:NETWORK_SCANNER_DATABASE_PATH = Join-Path $env:TEMP 'nps-milestone4-final.sqlite3'
+& 'C:\Users\aakas\AppData\Local\Python\pythoncore-3.13-64\python.exe' -m uvicorn app.main:app --host 127.0.0.1 --port 8001
+```
+
+HTTP requests exercised health, profile creation, a real loopback scan, scan status/results, device list/detail/history, filters/pagination, device metadata PATCH, network detail/PATCH/DELETE, and post-restart persistence. No non-loopback target was scanned.
+
+### Milestone 4 scope limits
+
+- No reliable hostname, MAC address, vendor, device type, VLAN, or physical topology is inferred from ICMP.
+- A no-response or probe error updates the latest observation for a known device but does not delete it or prove it is offline.
+- The Networks UI previews at most 20 associated devices per profile; its device count is complete.
+- Browser visual/interactivity checks remain blocked; they must be completed in an available browser before claiming browser E2E verification.
+- Monitoring, alerts, availability, analytics, reports, authentication, and Docker volume configuration remain outside this milestone.

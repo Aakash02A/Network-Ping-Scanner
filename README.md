@@ -4,7 +4,7 @@ Network Ping Scanner is an open-source, beginner-friendly local network monitori
 
 ## Current implementation status
 
-The frontend UI milestone is reported complete for 11 pages. Source contains 12 page components/routes; the page not counted in the milestone is not identified. The Scanner page is integrated with the FastAPI health, create, status, results, and cancel APIs. Scan History reads persisted scan metadata and probe results from the backend. Other pages retain sample data and simulated interactions. The backend provides bounded IPv4 ICMP scanning, with SQLite scan history and in-memory active task handles. Docker deployment and full application integration remain unimplemented.
+The frontend UI milestone is reported complete for 11 pages. Source contains 12 page components/routes; the page not counted in the milestone is not identified. Scanner, Scan History, Devices, and Networks use FastAPI APIs. SQLite stores scan records/results, observed device inventory/history, network profiles, and supported device-network associations. Other modules retain sample data and simulated interactions. Device identity fields such as hostname, MAC, vendor, and type are not inferred. Docker deployment and full application integration remain unimplemented.
 
 ## Agreed product direction
 
@@ -21,7 +21,7 @@ flowchart LR
   U[User browser on local computer] --> F[Frontend container]
   F --> B[Python scanner/backend container]
   B --> N[Authorized reachable network targets]
-  B --> D[(Local SQLite scan history)]
+  B --> D[(Local SQLite scans and inventory)]
   V[Vercel optional frontend demo] --> W[Visitor browser]
   W -. browser-supported features only .-> W
   W -. no unrestricted private-LAN scan path .-> N
@@ -31,7 +31,7 @@ Docker Compose will orchestrate only the frontend and Python scanner/backend con
 
 ## Requirements and limitations
 
-- **Implemented in source:** local bounded IPv4 ICMP scans, SQLite persistence for scan metadata/results, restart interruption marking, and Scan History API integration.
+- **Implemented in source:** local bounded IPv4 ICMP scans; SQLite scan history and device/network inventory; restart interruption marking; Scanner, Scan History, Devices, and Networks API integration.
 - **Planned:** recurring monitoring, alerts, analytics, reports, remaining frontend API integrations, and local deployment.
 - **Implemented:** frontend page layouts and prototype interactions backed by sample/local UI state only.
 - **Future consideration:** persistence for settings and other product modules; optional Vercel frontend demo.
@@ -50,4 +50,5 @@ Development proceeds locally. Frontend-only instructions are in [frontend README
 - [Backend implementation blueprint](docs/BACKEND_IMPLEMENTATION_BLUEPRINT.md) (future milestone scope and architecture)
 - [Scanner source status](docs/SCANNER_CAPABILITY_REPORT.md) (original source permanently unavailable; new engine status)
 - [SQLite schema and persistence behavior](docs/DATABASE_SCHEMA.md)
+- [Scanner and inventory runtime verification](docs/SCANNER_RUNTIME_VERIFICATION.md)
 - [Backend setup and API](backend/README.md)
