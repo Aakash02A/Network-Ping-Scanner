@@ -113,7 +113,7 @@ export function NocProvider({ children }: { children: React.ReactNode }) {
   );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
-  const [backendStatus, setBackendStatus] = useState<BackendStatus>('connected');
+  const [backendStatus, setBackendStatus] = useState<BackendStatus>('disconnected');
 
   const [devices] = useState<DeviceRecord[]>(INITIAL_DEVICES);
   const [selectedDeviceIp, setSelectedDeviceIp] = useState<string>('192.168.1.14');

@@ -1,10 +1,10 @@
 # Frontend README
 
-This directory contains the completed React + TypeScript frontend UI built with Vite. The milestone reports 11 completed pages; source contains 12 page components/routes, and project notes do not identify the page outside the 11-page completion count. The UI uses seeded mock data and simulated interactions; there is no backend API client, and the scanner page does not perform actual network scans. Selected sample records and preferences persist in browser `localStorage`, which is UI state rather than backend scan-history storage.
+This directory contains the React + TypeScript frontend UI built with Vite. The milestone reports 11 completed pages; source contains 12 page components/routes, and project notes do not identify the page outside the 11-page completion count. The Scanner page connects to the local FastAPI API and shows real scan status/results. Other pages remain sample-driven. Selected sample records and preferences persist in browser `localStorage`, which is UI state rather than backend scan-history storage.
 
 ## Current local development phase
 
-The current frontend development workflow requires a compatible Node.js/npm installation. From this directory, `npm install` and `npm run dev` start the Vite development server. This runs the frontend only; it does not run a scanner or Python backend. This developer setup is not the intended normal-user installation workflow.
+The current frontend development workflow requires a compatible Node.js/npm installation. From this directory, `npm install` and `npm run dev` start Vite on port 3000. Start the backend separately using `../backend/README.md`. The browser API base URL defaults to `http://127.0.0.1:8000`; set `VITE_API_BASE_URL` in `.env.local` to change it and restart Vite. This developer setup is not the intended normal-user installation workflow.
 
 ## Planned end-user workflow
 
@@ -14,4 +14,4 @@ Vercel may host an optional frontend demonstration. A hosted browser cannot perf
 
 ## Integration status
 
-The new Python/FastAPI Milestone 1 backend source is in `../backend/`; it provides health and bounded IPv4 ICMP scan create/status/results/cancel APIs with in-memory storage. This frontend has no API client and remains sample-data driven; it is not integrated with that backend. No durable scan history exists. MongoDB is not required; a local SQLite store remains a later option if cross-restart history is required.
+The Python/FastAPI backend source is in `../backend/`; it provides health and bounded IPv4 ICMP scan create/status/results/cancel APIs with in-memory storage. Scanner progress polls backend counts every 1.5 seconds; cancellation is confirmed from the API response. `no_response` means no ICMP reply was received, not that the host is definitively offline. No durable scan history exists. MongoDB is not required; a local SQLite store remains a later option if cross-restart history is required. The backend CORS allowlist and local startup steps are documented in `../backend/README.md`.

@@ -1,6 +1,6 @@
 # Network Ping Scanner Backend — Milestone 1
 
-**Status:** Implemented in source, verification pending in this environment. This is a local development API for bounded IPv4 ICMP scans. Jobs and results are held in memory and disappear when the process stops. The frontend is not connected to this API.
+**Status:** Backend source implements a local API for bounded IPv4 ICMP scans. The frontend Scanner page is integrated with health, create, status, results, and cancel endpoints. Runtime verification depends on checks recorded for the current environment. Jobs and results are held in memory and disappear when the process stops.
 
 ## Requirements
 
@@ -116,3 +116,19 @@ Tests mock the subprocess boundary, so they do not require network access. They 
 - A subprocess `ping` is platform/locale dependent. Windows is the intended initial platform; Linux/macOS branches require independent validation. ICMP permissions and routing can differ by OS and environment.
 - The service is intended for local trusted use. Do not expose it to an untrusted LAN or the public internet. Scan only networks you own or have permission to inspect.
 - For direct local use, bind to `127.0.0.1`; deployment networking and container access will be addressed in a later milestone.
+
+## Frontend Scanner integration
+
+Start the backend using the local setup steps above. In another terminal, start the frontend:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+The Scanner page calls health, scan create, status, results, and cancel endpoints. Its API base URL is configured centrally with `VITE_API_BASE_URL`; copy `frontend/.env.example` to `frontend/.env.local` to override the default `http://127.0.0.1:8000`. Restart Vite after changing environment values. This is a public browser setting and must not contain secrets.
+
+While queued or running, the page refreshes status and results every 1.5 seconds and stops polling at a terminal state. Progress is completed targets divided by total targets. No timer-based progress or sample results are shown. Cancellation is reported only after the API confirms the resulting state. `no_response` is shown as “No ICMP response,” not proof that a host is offline. PTR lookup, durable history, pause/resume, and other page integrations are not implemented.
+
+The app's CORS allowlist is configured with `NPS_CORS_ORIGINS`, a comma-separated list of exact origins with no wildcard. Defaults include this Vite project's `http://localhost:3000` origin and the conventional Vite `http://localhost:5173` origin, plus their `127.0.0.1` forms. CORS does not change the backend's loopback-only binding in the documented local command.

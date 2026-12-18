@@ -4,9 +4,11 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.routes import health, scans
+from app.core.config import settings
 from app.repositories.scan_repository import ScanRepository
 from app.services.scan_service import ScanService
 
@@ -29,6 +31,13 @@ def create_app(scan_service: ScanService | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.scan_service = scan_service or ScanService(ScanRepository())
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.cors_origins),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type"],
+    )
     app.include_router(health.router, prefix="/api")
     app.include_router(scans.router, prefix="/api")
 

@@ -4,7 +4,7 @@ Network Ping Scanner is an open-source, beginner-friendly local network monitori
 
 ## Current implementation status
 
-The frontend UI milestone is reported complete for 11 pages. Source contains 12 page components/routes; the page not counted in the milestone is not identified. The UI remains seeded with sample data and simulated interactions and is not integrated with the backend. A new Python/FastAPI Milestone 1 backend is implemented in source with health and bounded IPv4 ICMP scan create/status/results/cancel APIs, but it has not been run or verified in this environment. It uses in-memory jobs/results only. Docker deployment and end-to-end functionality remain unimplemented/unverified.
+The frontend UI milestone is reported complete for 11 pages. Source contains 12 page components/routes; the page not counted in the milestone is not identified. The Scanner page is integrated in source with the FastAPI health, create, status, results, and cancel APIs; other pages retain their sample data and simulated interactions. The backend provides bounded IPv4 ICMP scanning and keeps jobs/results in memory. Runtime verification is environment-dependent. Docker deployment and full application integration remain unimplemented.
 
 ## Agreed product direction
 
@@ -41,7 +41,7 @@ Docker Compose will orchestrate only the frontend and Python scanner/backend con
 
 ## Development and user setup
 
-Development proceeds locally. Frontend-only instructions are in [frontend README](frontend/README.md); backend setup, API usage, and pytest commands are in [backend README](backend/README.md). The backend instructions require Python 3.11+. The backend and frontend are not integrated. This developer workflow is not the planned end-user Docker workflow. Docker run instructions do not exist yet. Do not use `docker compose up --build` as the end-user startup path.
+Development proceeds locally. Frontend-only instructions are in [frontend README](frontend/README.md); backend setup, API usage, CORS configuration, and pytest commands are in [backend README](backend/README.md). Scanner API configuration uses `VITE_API_BASE_URL` (default `http://127.0.0.1:8000`). The backend instructions require Python 3.11+. This developer workflow is not the planned end-user Docker workflow. Docker run instructions do not exist yet. Do not use `docker compose up --build` as the end-user startup path.
 
 ## Documentation
 

@@ -1,12 +1,12 @@
 # Frontend Page and Integration Audit
 
-**Status:** Frontend source audit, 2026-12-18; new backend implementation is documented in [backend README](../backend/README.md). Frontend has no API client and remains mock-driven. Audit covers all 12 page components routed in `frontend/src/App.tsx`; project notes' 11-page milestone does not reconcile with source.
+**Status:** Scanner page integration is implemented in source using a typed API client, health check, status/results polling, and cancellation. Other routes remain sample/mock driven. Audit covers all 12 page components routed in `frontend/src/App.tsx`; project notes' 11-page milestone does not reconcile with source.
 
 ## Current frontend state
 
-The application is a React + Vite UI. `NocContext.tsx` seeds devices, networks, scans, alerts, monitoring events, reports and settings from `mockData.ts`. Some mock entities/settings persist in browser `localStorage`. There is no HTTP client. Simulated scan progress uses a timer; live-monitor latency uses random values; sample charts and rows are static. Other interactions update local state, navigate, change a preview state, or download browser-generated sample files.
+The application is a React + Vite UI. `NocContext.tsx` seeds devices, networks, alerts, monitoring events, reports and settings from `mockData.ts`; some mock entities/settings persist in browser `localStorage`. The Scanner page uses a typed HTTP client and real backend results; it no longer displays sample scan results or simulated progress. Other interactions remain local/sample-driven, and live-monitor latency uses random values.
 
-FastAPI, SQLite, collector health, backend connection, persisted scan history, real monitoring, and topology claims found in UI copy are not verified implementation. Date filters on Alerts and Scan History appear in the UI but are not applied by their current filtering logic. Keep those distinctions while integrating.
+SQLite, persisted scan history, real monitoring, and topology claims found in UI copy are not implemented. Backend health is checked by the Scanner page. Scan jobs/results remain in backend memory and disappear when the process stops. Date filters on Alerts and Scan History appear in the UI but are not applied by their current filtering logic.
 
 ## Page audit and actual networking work needed
 
@@ -15,7 +15,7 @@ FastAPI, SQLite, collector health, backend connection, persisted scan history, r
 | Page | UI only / interactions | Actual probe or backend work needed | Data/API requirement |
 |---|---|---|---|
 | Dashboard (Operations Overview) | KPIs, trend controls/hover, navigation, preview backend status, alert acknowledge button | **No new probe on page load.** Read current/recent scan and monitor observations. Acknowledge is a local data operation, not network probing. | Summary and time-series queries; bounded recent scans/devices/alerts; health check. |
-| Network Scanner (ICMP Discovery) | Mode/target/timeout/concurrency/PTR inputs; preview state tabs; progress/results/filter/sort; pause/resume/cancel buttons; CSV export | **Start one explicit ICMP sweep** of a validated single IPv4, IPv4 range or CIDR target. Optional PTR resolution is DNS lookup, not a probe. Stop/cancel must halt queued/in-flight work cooperatively. No subnet traffic until user starts. | Create async scan, poll job, read paged results, cancel, export. Pause is optional pending scheduler support. |
+| Network Scanner (ICMP Discovery) | Target/timeout/concurrency inputs; progress/results/filter/sort; cancel; CSV export | **Implemented:** explicit bounded ICMP scan for IPv4, inclusive range, or CIDR; backend validates targets. Results show Responding, No ICMP response, or Probe error; no-response is not proof of offline status. | `GET /api/health`, `POST /api/scans`, `GET /api/scans/{scan_id}`, `GET /api/scans/{scan_id}/results`, and `POST /api/scans/{scan_id}/cancel`. Polls every 1.5 seconds while active and stops at terminal status. |
 | Device Inventory | KPI/table, search/status filter/IP sort/page selection, mock 12-probe history and RTT sparkline, inspect/navigation | **No probe merely by viewing inventory.** Selected “ping in scanner” launches an explicit one-host scan. The 12-probe matrix/history requires actual retained probe samples. | Observed-device list/detail, optional sample history; reuse scan creation for explicit one-host action. |
 | Managed Subnets & VLANs | Profile CRUD form/search/confirm; capacity display; row scan button | **No automatic probe on CRUD or page load.** Scan button explicitly starts a CIDR scan. Validate CIDR; profile save itself does not imply discovery. | Network profile CRUD; start scan using same scan API. Derived capacity/network address should be computed server side. |
 | Logical Subnet Topology | Mock node graph, subnet select, focus node, zoom/reset, inspect, scan subnet/host buttons | **No topology protocol is implemented.** ICMP scan can identify responses only; it cannot discover physical links/VLANs. Scan buttons start explicit scan jobs. Render only a subnet grouping view from observed addresses; do not invent edges. | Read networks and latest observed devices grouped by subnet; reuse scan API for explicit probes. Zoom/focus are browser-only. |
@@ -34,7 +34,7 @@ Route navigation, responsive sidebar/drawer, theme, zoom, chart hover, selection
 ## Mismatches and integration gaps
 
 - Source has 12 routes, not 11; no page is identified as excluded from the reported milestone.
-- Every page remains mock/UI-only and is not yet connected to the new API. The original scanner source is permanently unavailable; the new engine must not assume its interface or capabilities.
+- Scanner page is connected to the new API; other pages remain mock/UI-only. The original scanner source is permanently unavailable; the new engine must not assume its interface or capabilities.
 - UI expects MAC, hostnames, per-host response history, topology, availability, alerts and saved reports. ICMP alone cannot supply MAC or physical topology; PTR can supply a name only when lookup succeeds and should be marked as a reverse lookup. Historical UI requires actual retained samples.
 - A timeout is `no_response`, not proof a host is offline. “Degraded”, availability and SLA require explicit rules, coverage, and time-window semantics.
 - Frontend input limits are not server security limits; enforce target/concurrency/timeout/rate/queue bounds server-side.

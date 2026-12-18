@@ -4,12 +4,12 @@
 
 Network Ping Scanner is an open-source, beginner-friendly local network monitoring/scanning application. It aims to help users learn about network discovery and host availability. The agreed deployment direction is Docker-first local execution using Docker Compose, with a React + Vite frontend container and Python scanner/backend container. GHCR prebuilt images are intended for normal users. No mandatory login, registration, accounts, or cloud database.
 
-The frontend UI is reported complete for 11 pages; source contains 12 page components/routes, and the remaining page is not identified in project notes. Backend Milestone 1 now has source for a new FastAPI health and bounded IPv4 ICMP scan API with in-memory jobs/results; runtime verification is still pending. Frontend/backend communication is not implemented. The full application is not integrated or verified. Docker deployment is not implemented. Keep this status accurate in project documentation.
+The frontend UI is reported complete for 11 pages; source contains 12 page components/routes, and the remaining page is not identified in project notes. Backend Milestone 1 has a FastAPI health and bounded IPv4 ICMP scan API with in-memory jobs/results. The Scanner page's Milestone 2 API integration is implemented in source; runtime verification is environment-dependent, and the other pages remain unintegrated. The full application is not verified. Docker deployment is not implemented. Keep this status accurate in project documentation.
 
 ## Product and architecture guidance
 
 - Preserve the current frontend and document its mock/sample-data status. Do not describe its simulated scan UI as real scanning.
-- The immediate phase is local: use Vite for frontend development, implement/test the Python backend and APIs locally, integrate them, and test the complete app locally.
+- The immediate phase is local: use Vite for frontend development, implement/test the Python backend and APIs locally, integrate remaining pages incrementally, and test the complete app locally.
 - Docker is reserved for final deployment using Docker Desktop (Windows/macOS) or Docker Engine (Linux), then planned scripts to check Docker, pull GHCR images, and manage Compose. Scripts must not install Docker. `START.bat`, `STOP.bat`, `UPDATE.bat`, and equivalent `.sh` scripts are planned only until files exist.
 - The normal user flow must use prebuilt images; do not tell end users to build images or use `docker compose up --build`.
 - Use only the frontend and scanner/backend containers unless an implemented need justifies another service. No MongoDB dependency.

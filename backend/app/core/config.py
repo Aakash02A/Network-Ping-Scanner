@@ -23,6 +23,12 @@ class Settings:
     max_concurrency: int = 64
     max_targets: int = 256
     max_active_scans: int = 2
+    cors_origins: tuple[str, ...] = (
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    )
 
     def __post_init__(self) -> None:
         if not 100 <= self.default_timeout_ms <= self.max_timeout_ms <= 30_000:
@@ -33,6 +39,8 @@ class Settings:
             raise ValueError("max_targets must be between 1 and 4096")
         if not 1 <= self.max_active_scans <= 16:
             raise ValueError("max_active_scans must be between 1 and 16")
+        if "*" in self.cors_origins:
+            raise ValueError("CORS origins must be explicit origins; wildcard access is not allowed")
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -46,6 +54,14 @@ class Settings:
             raise ValueError("NPS_DEFAULT_CONCURRENCY cannot exceed NPS_MAX_CONCURRENCY")
         max_targets = _positive_int("NPS_MAX_TARGETS", 256, maximum=4096)
         max_active = _positive_int("NPS_MAX_ACTIVE_SCANS", 2, maximum=16)
+        cors_origins = tuple(
+            origin.strip().rstrip("/")
+            for origin in os.getenv(
+                "NPS_CORS_ORIGINS",
+                "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173",
+            ).split(",")
+            if origin.strip()
+        )
         return cls(
             default_timeout_ms=timeout,
             max_timeout_ms=max_timeout,
@@ -53,6 +69,7 @@ class Settings:
             max_concurrency=max_concurrency,
             max_targets=max_targets,
             max_active_scans=max_active,
+            cors_origins=cors_origins,
         )
 
 
