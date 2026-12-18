@@ -1,14 +1,18 @@
 """Bounded asynchronous scan orchestration."""
 
 import asyncio
+import logging
 from datetime import datetime, timezone
 from uuid import uuid4
 
 from app.core.config import Settings, settings
 from app.models.scan import ProbeOutcome, ScanJob, ScanStatus
 from app.repositories.scan_repository import ScanRepository
+from app.repositories.inventory_repository import InventoryRepository
 from app.scanner.icmp import IcmpProbe
 from app.scanner.target_parser import parse_target
+
+logger = logging.getLogger(__name__)
 
 
 class ScanLimitError(RuntimeError):
@@ -21,10 +25,12 @@ class ScanService:
         repository: ScanRepository | None = None,
         probe: IcmpProbe | None = None,
         config: Settings = settings,
+        inventory_repository: InventoryRepository | None = None,
     ) -> None:
         self.repository = repository or ScanRepository()
         self.probe = probe or IcmpProbe()
         self.config = config
+        self.inventory_repository = inventory_repository or InventoryRepository(self.repository.database_path)
         self._global_probe_semaphore = asyncio.Semaphore(config.max_concurrency)
 
     def create(self, target: str, timeout_ms: int, concurrency: int) -> ScanJob:
@@ -88,6 +94,10 @@ class ScanService:
             job.fatal_error = "scan_execution_error"
         finally:
             job.completed_at = datetime.now(timezone.utc)
+            try:
+                self.inventory_repository.process_scan(job)
+            except Exception:
+                logger.exception("Unable to integrate scan %s into device inventory", job.scan_id)
             self.repository.save(job)
 
     async def cancel(self, job: ScanJob) -> ScanJob:

@@ -33,6 +33,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiRequestError(message, response.status, code);
   }
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 
@@ -85,6 +86,39 @@ export interface ScanHistoryResponse {
   items: ScanHistoryItem[]; total: number; limit: number; offset: number;
 }
 
+export type DeviceObservedStatus = 'response' | 'no_response' | 'probe_error';
+export interface InventoryNetworkRef { network_id: string; name: string; cidr: string }
+export interface InventoryDevice {
+  device_id: string; ip_address: string; name: string | null; description: string | null;
+  hostname: string | null; mac_address: string | null; vendor: string | null;
+  first_seen: string; last_seen: string; last_successful_response: string;
+  last_response_time_ms: number | null;
+  observed_status: DeviceObservedStatus; source_scan_id: string | null;
+  created_at: string; updated_at: string; network_ids: string[]; networks: InventoryNetworkRef[];
+}
+export interface DeviceListResponse {
+  items: InventoryDevice[]; total: number; limit: number; offset: number;
+  counts: { total: number; responding: number; no_response: number; probe_error: number };
+}
+export interface DeviceObservation {
+  observation_id: number; device_id: string; scan_id: string; result_id: number;
+  outcome: 'response' | 'no_response' | 'error'; response_time_ms: number | null;
+  observed_at: string; error_code: string | null;
+}
+export interface DeviceHistoryResponse { items: DeviceObservation[]; total: number; limit: number; offset: number }
+export interface InventoryNetwork {
+  network_id: string; name: string; cidr: string; description: string | null;
+  created_at: string; updated_at: string; device_count: number;
+  devices: Array<{ device_id: string; ip_address: string; name: string | null }>;
+}
+export interface NetworkListResponse { items: InventoryNetwork[]; total: number }
+
+function queryString(params: Record<string, string | number | undefined>): string {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => { if (value !== undefined && value !== '') query.set(key, String(value)); });
+  return query.size ? `?${query.toString()}` : '';
+}
+
 export const scannerApi = {
   health: () => request<HealthResponse>('/health'),
   createScan: (body: { target: string; timeout: number; concurrency: number }) =>
@@ -96,5 +130,19 @@ export const scannerApi = {
     Object.entries(params).forEach(([key, value]) => { if (value !== undefined) query.set(key, String(value)); });
     return request<ScanHistoryResponse>(`/scans${query.size ? `?${query.toString()}` : ''}`);
   },
+  listDevices: (params: { search?: string; observed_status?: DeviceObservedStatus; sort_by?: 'first_seen' | 'last_seen'; sort_order?: 'asc' | 'desc'; limit?: number; offset?: number } = {}) =>
+    request<DeviceListResponse>(`/devices${queryString(params)}`),
+  getDevice: (deviceId: string) => request<InventoryDevice>(`/devices/${encodeURIComponent(deviceId)}`),
+  getDeviceHistory: (deviceId: string, params: { limit?: number; offset?: number } = {}) =>
+    request<DeviceHistoryResponse>(`/devices/${encodeURIComponent(deviceId)}/history${queryString(params)}`),
+  updateDevice: (deviceId: string, body: { name?: string | null; description?: string | null }) =>
+    request<InventoryDevice>(`/devices/${encodeURIComponent(deviceId)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteDevice: (deviceId: string) => request<void>(`/devices/${encodeURIComponent(deviceId)}`, { method: 'DELETE' }),
+  listNetworks: (search?: string) => request<NetworkListResponse>(`/networks${queryString({ search })}`),
+  createNetwork: (body: { name: string; cidr: string; description?: string | null }) =>
+    request<InventoryNetwork>('/networks', { method: 'POST', body: JSON.stringify(body) }),
+  updateNetwork: (networkId: string, body: { name: string; cidr: string; description?: string | null }) =>
+    request<InventoryNetwork>(`/networks/${encodeURIComponent(networkId)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteNetwork: (networkId: string) => request<void>(`/networks/${encodeURIComponent(networkId)}`, { method: 'DELETE' }),
   cancelScan: (scanId: string) => request<ScanStatusResponse>(`/scans/${encodeURIComponent(scanId)}/cancel`, { method: 'POST' }),
 };

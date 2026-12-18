@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import health, scans
+from app.api.routes import devices, health, networks, scans
 from app.core.config import settings
 from app.repositories.scan_repository import ScanRepository
 from app.services.scan_service import ScanService
@@ -17,6 +17,7 @@ from app.services.scan_service import ScanService
 async def lifespan(app: FastAPI):
     service: ScanService = app.state.scan_service
     service.repository.initialize()
+    service.inventory_repository.initialize()
     yield
     terminal = {"completed", "partial", "failed", "cancelled"}
     for job in service.repository.all():
@@ -41,6 +42,8 @@ def create_app(scan_service: ScanService | None = None) -> FastAPI:
     )
     app.include_router(health.router, prefix="/api")
     app.include_router(scans.router, prefix="/api")
+    app.include_router(devices.router, prefix="/api")
+    app.include_router(networks.router, prefix="/api")
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:

@@ -1,387 +1,95 @@
-import { useMemo, useState } from 'react';
-import {
-  AlertCircle,
-  Edit3,
-  Network,
-  Play,
-  Plus,
-  Server,
-  Trash2,
-} from 'lucide-react';
-import { SampleDataBadge } from '../components/StatusBadge';
-import {
-  ConfirmationModal,
-  DataTableContainer,
-  EmptyState,
-  MetricCard,
-  PageHeader,
-  SearchInput,
-} from '../components/ui';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, Edit3, Network, Play, Plus, Server, Trash2 } from 'lucide-react';
+import { scannerApi, type InventoryNetwork } from '../api/client';
+import { ConfirmationModal, DataTableContainer, EmptyState, ErrorState, LoadingState, MetricCard, PageHeader, SearchInput } from '../components/ui';
 import { useNoc } from '../context/NocContext';
-import type { SavedNetwork } from '../types/noc';
+
+function hostCapacity(cidr: string): number {
+  const prefix = Number(cidr.split('/')[1]);
+  if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) return 0;
+  const addresses = 2 ** (32 - prefix);
+  return prefix <= 30 ? Math.max(0, addresses - 2) : addresses;
+}
 
 export function NetworksPage() {
-  const { networks, addOrUpdateNetwork, deleteNetwork, launchScanForTarget, showToast } = useNoc();
-
+  const { launchScanForTarget, showToast } = useNoc();
+  const [networks, setNetworks] = useState<InventoryNetwork[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
   const [search, setSearch] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
-  const [networkAddress, setNetworkAddress] = useState('');
   const [cidr, setCidr] = useState('');
-  const [ipRange, setIpRange] = useState('');
-  const [capacity, setCapacity] = useState<number>(254);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<SavedNetwork | null>(null);
+  const [description, setDescription] = useState('');
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<InventoryNetwork | null>(null);
 
-  const filteredNetworks = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return networks.filter(
-      (n) =>
-        !q ||
-        n.name.toLowerCase().includes(q) ||
-        n.cidr.toLowerCase().includes(q) ||
-        n.networkAddress.toLowerCase().includes(q)
-    );
-  }, [networks, search]);
+  useEffect(() => {
+    let current = true;
+    setLoading(true); setError('');
+    scannerApi.listNetworks(search.trim() || undefined)
+      .then((result) => { if (current) setNetworks(result.items); })
+      .catch((cause) => { if (current) setError(cause instanceof Error ? cause.message : 'Unable to load networks.'); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [search, reload]);
 
-  const totalDiscovered = useMemo(
-    () => networks.reduce((s, n) => s + n.discovered, 0),
-    [networks]
-  );
-  const totalCapacity = useMemo(
-    () => networks.reduce((s, n) => s + n.capacity, 0),
-    [networks]
-  );
-  const staleCount = useMemo(
-    () => networks.filter((n) => n.stale).length,
-    [networks]
-  );
+  const filteredNetworks = networks;
+  const totalDevices = useMemo(() => networks.reduce((sum, network) => sum + network.device_count, 0), [networks]);
+  const capacity = useMemo(() => networks.reduce((sum, network) => sum + hostCapacity(network.cidr), 0), [networks]);
+  const observedNetworks = networks.filter((network) => network.device_count > 0).length;
 
-  const resetForm = () => {
-    setEditingId(null);
-    setName('');
-    setNetworkAddress('');
-    setCidr('');
-    setIpRange('');
-    setCapacity(254);
-    setFormError(null);
+  const resetForm = () => { setEditingId(null); setName(''); setCidr(''); setDescription(''); setFormError(''); };
+  const handleEdit = (network: InventoryNetwork) => {
+    setEditingId(network.network_id); setName(network.name); setCidr(network.cidr); setDescription(network.description ?? ''); setFormError('');
+  };
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault(); setFormError('');
+    if (!name.trim() || !cidr.trim()) { setFormError('Network name and IPv4 CIDR are required.'); return; }
+    setSaving(true);
+    try {
+      const saved = editingId
+        ? await scannerApi.updateNetwork(editingId, { name: name.trim(), cidr: cidr.trim(), description: description.trim() || null })
+        : await scannerApi.createNetwork({ name: name.trim(), cidr: cidr.trim(), description: description.trim() || null });
+      showToast({ tone: 'success', title: editingId ? 'Network Updated' : 'Network Added', message: `${saved.name} (${saved.cidr}) saved to backend inventory.` });
+      resetForm(); setReload((value) => value + 1);
+    } catch (cause) { setFormError(cause instanceof Error ? cause.message : 'Unable to save network.'); }
+    finally { setSaving(false); }
   };
 
-  const handleEdit = (net: SavedNetwork) => {
-    setEditingId(net.id);
-    setName(net.name);
-    setNetworkAddress(net.networkAddress);
-    setCidr(net.cidr);
-    setIpRange(net.ipRange);
-    setCapacity(net.capacity);
-    setFormError(null);
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !cidr.trim()) {
-      setFormError('Subnet Name and CIDR Notation are required.');
-      return;
-    }
-    const addr = networkAddress.trim() || cidr.split('/')[0];
-    const range = ipRange.trim() || `${addr} range`;
-
-    addOrUpdateNetwork({
-      id: editingId ?? undefined,
-      name: name.trim(),
-      networkAddress: addr,
-      cidr: cidr.trim(),
-      ipRange: range,
-      capacity: Math.max(1, Number(capacity) || 254),
-    });
-
-    showToast({
-      tone: 'success',
-      title: editingId ? 'Subnet Updated' : 'Subnet Added',
-      message: `${name.trim()} (${cidr.trim()}) saved locally.`,
-    });
-    resetForm();
-  };
-
-  return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Managed Subnets & VLANs"
-        subtitle="Organize CIDR blocks, monitor IP capacity utilization, and launch targeted subnet sweeps"
-        badge={<SampleDataBadge />}
-      />
-
-      {/* 4 Summary Cards */}
-      <section aria-label="Subnet summary metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <MetricCard
-          label="Saved Subnets"
-          value={networks.length}
-          supporting="Configured CIDR ranges"
-          icon={<Network className="w-4 h-4" strokeWidth={1.9} />}
-          tone="accent"
-        />
-        <MetricCard
-          label="Discovered Hosts"
-          value={totalDiscovered}
-          supporting="Mapped across subnets"
-          icon={<Server className="w-4 h-4" strokeWidth={1.9} />}
-          tone="success"
-        />
-        <MetricCard
-          label="Total Address Space"
-          value={totalCapacity}
-          supporting={`${totalCapacity > 0 ? Math.round((totalDiscovered / totalCapacity) * 100) : 0}% allocated`}
-          icon={<Network className="w-4 h-4" strokeWidth={1.9} />}
-          tone="info"
-        />
-        <MetricCard
-          label="Stale Subnets"
-          value={staleCount}
-          supporting="Due for rescan"
-          icon={<AlertCircle className="w-4 h-4" strokeWidth={1.9} />}
-          tone={staleCount > 0 ? 'warning' : 'success'}
-        />
+  return <div className="flex flex-col gap-6">
+    <PageHeader title="Managed Networks" subtitle="Configure validated IPv4 CIDRs and review devices observed within them" />
+    {error && <ErrorState title="Unable to Load Networks" description={error} action={<button type="button" onClick={() => setReload((value) => value + 1)} className="h-9 px-4 rounded bg-noc-critical text-white">Retry</button>} />}
+    <section aria-label="Network summary metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <MetricCard label="Saved Networks" value={networks.length} supporting="Backend-managed IPv4 profiles" icon={<Network className="w-4 h-4" />} tone="accent" />
+      <MetricCard label="Network Associations" value={totalDevices} supporting="Devices may belong to overlapping CIDRs" icon={<Server className="w-4 h-4" />} tone="success" />
+      <MetricCard label="Address Capacity" value={capacity} supporting="Usable addresses in configured CIDRs" icon={<Network className="w-4 h-4" />} tone="info" />
+      <MetricCard label="Networks with Devices" value={observedNetworks} supporting="At least one supported association" icon={<AlertCircle className="w-4 h-4" />} tone="warning" />
+    </section>
+    <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      <DataTableContainer className="xl:col-span-8" title="Configured Networks" subtitle={`${filteredNetworks.length} matching networks`} headerActions={<SearchInput value={search} onChange={setSearch} placeholder="Filter network or CIDR…" className="w-full sm:w-[230px]" />}>
+        {loading ? <LoadingState rows={5} /> : error ? null : filteredNetworks.length === 0 ? <EmptyState icon={<Network className="w-5 h-5" />} title="No Networks Found" description={search ? 'No configured networks match this filter.' : 'Add a validated IPv4 CIDR profile to begin associating scan observations.'} /> :
+          <table className="w-full text-left border-collapse"><thead><tr className="border-b border-noc-border bg-noc-surface/40">{['Network','CIDR','Devices','Actions'].map((label) => <th key={label} scope="col" className="px-3 py-3 text-[11px] font-semibold uppercase text-noc-text-muted">{label}</th>)}</tr></thead><tbody className="divide-y divide-noc-border-subtle">{filteredNetworks.map((network) => {
+            const maxHosts = hostCapacity(network.cidr);
+            const percentage = maxHosts ? Math.min(100, Math.round(network.device_count * 100 / maxHosts)) : 0;
+            return <tr key={network.network_id} className="hover:bg-noc-surface/45"><td className="px-3 py-3"><div className="text-[13px] font-medium">{network.name}</div><div className="text-[11px] text-noc-text-muted">{network.description || 'No description'}</div></td><td className="px-3 py-3 font-mono text-[12px] text-noc-accent">{network.cidr}<div className="text-[10px] text-noc-text-muted">{maxHosts.toLocaleString()} usable addresses</div></td><td className="px-3 py-3"><div className="font-mono text-[12px]">{network.device_count} / {maxHosts} ({percentage}%)</div><div className="text-[10px] text-noc-text-secondary truncate max-w-[240px]">{network.devices.map((device) => device.name || device.ip_address).join(', ')}{network.device_count > network.devices.length ? `, +${network.device_count - network.devices.length} more` : ''}{network.device_count === 0 ? 'No observed devices yet' : ''}</div></td><td className="px-3 py-3 text-right"><div className="inline-flex items-center gap-1.5"><button type="button" onClick={() => launchScanForTarget(network.cidr)} className="h-7 px-2.5 rounded bg-noc-accent text-white text-[11px] inline-flex items-center gap-1"><Play className="w-3 h-3" />Scan</button><button type="button" onClick={() => handleEdit(network)} aria-label={`Edit ${network.name}`} className="h-7 w-7 rounded border border-noc-border inline-flex items-center justify-center"><Edit3 className="w-3.5 h-3.5" /></button><button type="button" onClick={() => setPendingDelete(network)} aria-label={`Delete ${network.name}`} className="h-7 w-7 rounded border border-noc-border inline-flex items-center justify-center"><Trash2 className="w-3.5 h-3.5" /></button></div></td></tr>;
+          })}</tbody></table>}
+      </DataTableContainer>
+      <section className="xl:col-span-4 noc-card p-5 sm:p-6 flex flex-col gap-4">
+        <header className="pb-3 border-b border-noc-border-subtle"><h3 className="text-[16px] font-semibold">{editingId ? 'Edit Network Profile' : 'Add Network Profile'}</h3><p className="text-[12px] text-noc-text-secondary mt-1">Device association uses scan results and configured CIDR membership.</p></header>
+        <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-3.5">{formError && <div role="alert" className="px-3 py-2 rounded bg-[color:var(--noc-critical-soft)] border border-noc-critical/30 text-[12px] text-noc-critical">{formError}</div>}
+          <label className="flex flex-col gap-1.5 text-[12px]">Network name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={120} placeholder="e.g. Office LAN" className="noc-input h-9 px-3 text-[13px]" /></label>
+          <label className="flex flex-col gap-1.5 text-[12px]">IPv4 CIDR<input value={cidr} onChange={(event) => setCidr(event.target.value)} maxLength={43} placeholder="192.168.1.0/24" className="noc-input h-9 px-3 font-mono text-[12px]" /></label>
+          <label className="flex flex-col gap-1.5 text-[12px]">Description<textarea value={description} onChange={(event) => setDescription(event.target.value)} maxLength={1000} rows={3} className="noc-input p-2 text-[12px]" /></label>
+          <div className="flex gap-2"><button type="submit" disabled={saving} className="flex-1 h-9 rounded bg-noc-accent text-white inline-flex items-center justify-center gap-2 disabled:opacity-50"><Plus className="w-4 h-4" />{saving ? 'Saving…' : editingId ? 'Save Changes' : 'Add Network'}</button>{editingId && <button type="button" onClick={resetForm} className="h-9 px-3 rounded border border-noc-border">Cancel</button>}</div>
+        </form>
       </section>
-
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* Subnets Table (8 cols) */}
-        <DataTableContainer
-          className="xl:col-span-8"
-          title="Configured Subnets"
-          subtitle={`${filteredNetworks.length} networks in local registry`}
-          headerActions={
-            <SearchInput
-              value={search}
-              onChange={setSearch}
-              placeholder="Filter subnet or CIDR…"
-              className="w-full sm:w-[230px]"
-            />
-          }
-        >
-          {filteredNetworks.length === 0 ? (
-            <EmptyState
-              icon={<Network className="w-5 h-5" strokeWidth={1.85} />}
-              title="No Subnets Found"
-              description="Add a subnet profile on the right or clear your filter."
-            />
-          ) : (
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-noc-border bg-noc-surface/40">
-                  <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">
-                    Network Name
-                  </th>
-                  <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">
-                    CIDR
-                  </th>
-                  <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">
-                    Utilization
-                  </th>
-                  <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">
-                    Last Scan
-                  </th>
-                  <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted text-right">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-noc-border-subtle">
-                {filteredNetworks.map((net) => {
-                  const pct = Math.min(100, Math.round((net.discovered / Math.max(1, net.capacity)) * 100));
-                  return (
-                    <tr key={net.id} className="hover:bg-noc-surface/45 transition-colors">
-                      <td className="px-4 py-3">
-                        <div className="flex flex-col">
-                          <span className="text-[13px] font-medium text-noc-text">{net.name}</span>
-                          <span className="font-mono text-[11.5px] text-noc-text-muted">
-                            {net.ipRange}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-[12.5px] tabular-nums text-noc-accent">
-                        {net.cidr}
-                      </td>
-                      <td className="px-4 py-3 min-w-[150px]">
-                        <div className="flex flex-col gap-1">
-                          <div className="flex items-center justify-between text-[11.5px] font-mono tabular-nums">
-                            <span className="text-noc-text">
-                              {net.discovered} / {net.capacity}
-                            </span>
-                            <span className="text-noc-text-muted">{pct}%</span>
-                          </div>
-                          <div className="w-full h-1.5 rounded-full bg-noc-surface overflow-hidden">
-                            <div
-                              className={`h-full rounded-full ${
-                                net.stale ? 'bg-noc-warning' : 'bg-noc-accent'
-                              }`}
-                              style={{ width: `${Math.max(4, pct)}%` }}
-                            />
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`text-[12px] font-mono ${
-                            net.stale ? 'text-noc-warning' : 'text-noc-text-secondary'
-                          }`}
-                        >
-                          {net.lastScan}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => launchScanForTarget(net.cidr)}
-                            className="h-7 px-2.5 rounded-[6px] bg-noc-accent hover:bg-noc-accent-hover text-white text-[11.5px] font-medium inline-flex items-center gap-1 transition-colors"
-                          >
-                            <Play className="w-3 h-3 fill-current" strokeWidth={2} />
-                            <span>Scan</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleEdit(net)}
-                            aria-label={`Edit ${net.name}`}
-                            className="h-7 w-7 rounded-[6px] border border-noc-border bg-noc-surface hover:bg-noc-surface-hover text-noc-text-secondary hover:text-noc-text inline-flex items-center justify-center transition-colors"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" strokeWidth={1.9} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPendingDelete(net)}
-                            aria-label={`Delete ${net.name}`}
-                            className="h-7 w-7 rounded-[6px] border border-noc-border bg-noc-surface hover:bg-[color:var(--noc-critical-soft)] text-noc-text-secondary hover:text-noc-critical inline-flex items-center justify-center transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" strokeWidth={1.9} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </DataTableContainer>
-
-        {/* Add / Edit Subnet Form (4 cols) */}
-        <section className="xl:col-span-4 noc-card p-5 sm:p-6 flex flex-col gap-4">
-          <header className="pb-3 border-b border-noc-border-subtle">
-            <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-noc-text">
-              {editingId ? 'Edit Subnet Profile' : 'Add Subnet Profile'}
-            </h3>
-            <p className="text-[12px] text-noc-text-secondary mt-0.5">
-              Define CIDR parameters for recurring ICMP discovery sweeps
-            </p>
-          </header>
-
-          <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
-            {formError && (
-              <div className="px-3 py-2 rounded-[8px] bg-[color:var(--noc-critical-soft)] border border-noc-critical/30 text-[12px] text-noc-critical">
-                {formError}
-              </div>
-            )}
-
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[12.5px] font-medium text-noc-text">Subnet Name</span>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., DMZ Services VLAN"
-                className="noc-input h-9 px-3 text-[13px]"
-              />
-            </label>
-
-            <div className="grid grid-cols-2 gap-3">
-              <label className="flex flex-col gap-1.5">
-                <span className="text-[12.5px] font-medium text-noc-text">CIDR</span>
-                <input
-                  type="text"
-                  value={cidr}
-                  onChange={(e) => setCidr(e.target.value)}
-                  placeholder="10.20.0.0/24"
-                  className="noc-input h-9 px-3 font-mono text-[12.5px]"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1.5">
-                <span className="text-[12.5px] font-medium text-noc-text">Host Capacity</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={65534}
-                  value={capacity}
-                  onChange={(e) => setCapacity(Number(e.target.value) || 254)}
-                  className="noc-input h-9 px-3 font-mono text-[12.5px] tabular-nums"
-                />
-              </label>
-            </div>
-
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[12.5px] font-medium text-noc-text">Network Address</span>
-              <input
-                type="text"
-                value={networkAddress}
-                onChange={(e) => setNetworkAddress(e.target.value)}
-                placeholder="10.20.0.0"
-                className="noc-input h-9 px-3 font-mono text-[12.5px]"
-              />
-            </label>
-
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[12.5px] font-medium text-noc-text">Usable IP Range</span>
-              <input
-                type="text"
-                value={ipRange}
-                onChange={(e) => setIpRange(e.target.value)}
-                placeholder="10.20.0.1 – 10.20.0.254"
-                className="noc-input h-9 px-3 font-mono text-[12.5px]"
-              />
-            </label>
-
-            <div className="flex items-center gap-2.5 pt-2">
-              <button
-                type="submit"
-                className="flex-1 h-9 px-4 rounded-[8px] bg-noc-accent hover:bg-noc-accent-hover text-white text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors"
-              >
-                <Plus className="w-4 h-4" strokeWidth={2} />
-                <span>{editingId ? 'Save Changes' : 'Add Subnet'}</span>
-              </button>
-              {editingId && (
-                <button
-                  type="button"
-                  onClick={resetForm}
-                  className="h-9 px-3.5 rounded-[8px] border border-noc-border bg-noc-surface hover:bg-noc-surface-hover text-[13px] font-medium text-noc-text transition-colors"
-                >
-                  Cancel
-                </button>
-              )}
-            </div>
-          </form>
-        </section>
-      </div>
-
-      <ConfirmationModal
-        open={pendingDelete !== null}
-        title="Delete Subnet Profile"
-        description={`Remove "${pendingDelete?.name ?? ''}" (${pendingDelete?.cidr ?? ''}) from your saved networks list?`}
-        confirmLabel="Delete Subnet"
-        tone="danger"
-        onCancel={() => setPendingDelete(null)}
-        onConfirm={() => {
-          if (pendingDelete) {
-            deleteNetwork(pendingDelete.id);
-            showToast({
-              tone: 'warning',
-              title: 'Subnet Removed',
-              message: `${pendingDelete.name} deleted from local registry.`,
-            });
-            if (editingId === pendingDelete.id) resetForm();
-          }
-          setPendingDelete(null);
-        }}
-      />
     </div>
-  );
+    <ConfirmationModal open={pendingDelete !== null} title="Delete Network Profile" description={`Remove “${pendingDelete?.name ?? ''}” (${pendingDelete?.cidr ?? ''})? Device records and scan history will be preserved; only this network profile and its associations are removed.`} confirmLabel="Delete Network" tone="danger" onCancel={() => setPendingDelete(null)} onConfirm={() => {
+      const network = pendingDelete; setPendingDelete(null); if (!network) return;
+      void scannerApi.deleteNetwork(network.network_id).then(() => { showToast({ tone: 'warning', title: 'Network Removed', message: `${network.name} deleted.` }); if (editingId === network.network_id) resetForm(); setReload((value) => value + 1); }).catch((cause) => setError(cause instanceof Error ? cause.message : 'Unable to delete network.'));
+    }} />
+  </div>;
 }
