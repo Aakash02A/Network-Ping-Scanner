@@ -1,15 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Gauge, Info, ShieldCheck, XCircle } from 'lucide-react';
 import { scannerApi, type AvailabilityHistory, type AvailabilitySummary, type InventoryDevice, type MonitoringObservation } from '../api/client';
 import { ChartCard, DataTableContainer, EmptyState, ErrorState, LoadingState, MetricCard, PageHeader } from '../components/ui';
+import { aggregateHistoryBuckets, localDateValue, periodRange } from './availabilityData.mjs';
 
 type TimeRange = '24h' | '7d' | '30d' | 'custom';
 interface DeviceAvailability { device: InventoryDevice; summary: AvailabilitySummary; history: AvailabilityHistory; observations: MonitoringObservation[] }
 
-function periodRange(period: TimeRange, startDate: string, endDate: string) {
-  if (period !== 'custom') return undefined;
-  return { start_time: `${startDate}T00:00:00Z`, end_time: `${endDate}T23:59:59.999Z` };
-}
 function percent(value: number | null) { return value === null ? 'Insufficient data' : `${value.toFixed(2)}%`; }
 function dateLabel(value: string, period: TimeRange) {
   const date = new Date(value);
@@ -18,25 +15,28 @@ function dateLabel(value: string, period: TimeRange) {
 
 export function AvailabilityPage() {
   const [range, setRange] = useState<TimeRange>('24h');
-  const [startDate, setStartDate] = useState(() => new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));
-  const [endDate, setEndDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(() => { const date = new Date(); date.setDate(date.getDate() - 7); return localDateValue(date); });
+  const [endDate, setEndDate] = useState(() => localDateValue(new Date()));
   const [appliedCustom, setAppliedCustom] = useState<{ start_time: string; end_time: string }>();
   const [records, setRecords] = useState<DeviceAvailability[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const requestSequence = useRef(0);
 
   const load = useCallback(async () => {
+    const sequence = ++requestSequence.current;
     setLoading(true); setError(undefined);
     try {
       const firstPage = await scannerApi.listDevices({ limit: 100, offset: 0, sort_by: 'last_seen', sort_order: 'desc' });
       const allDevices = [...firstPage.items];
       for (let offset = firstPage.items.length; offset < firstPage.total; offset += 100) {
+        if (sequence !== requestSequence.current) return;
         const page = await scannerApi.listDevices({ limit: 100, offset, sort_by: 'last_seen', sort_order: 'desc' });
         allDevices.push(...page.items);
       }
       const queryPeriod = range;
       const rangeParams = range === 'custom' ? appliedCustom : undefined;
-      const loaded = await Promise.all(allDevices.map(async (device) => {
+      const loadDevice = async (device: InventoryDevice) => {
         const [summary, history] = await Promise.all([
           scannerApi.deviceAvailability(device.device_id, queryPeriod, rangeParams),
           scannerApi.deviceAvailabilityHistory(device.device_id, queryPeriod, rangeParams),
@@ -52,15 +52,25 @@ export function AvailabilityPage() {
           if (offset >= page.total || page.items.length === 0) break;
         }
         return { device, summary, history, observations };
-      }));
-      setRecords(loaded.filter((record) => record.observations.length > 0));
+      };
+      const loaded: DeviceAvailability[] = [];
+      for (let offset = 0; offset < allDevices.length; offset += 8) {
+        if (sequence !== requestSequence.current) return;
+        loaded.push(...await Promise.all(allDevices.slice(offset, offset + 8).map(loadDevice)));
+      }
+      if (sequence !== requestSequence.current) return;
+      setRecords(loaded);
     } catch (err) {
+      if (sequence !== requestSequence.current) return;
       setRecords([]);
       setError(err instanceof Error ? err.message : 'Availability data could not be loaded.');
-    } finally { setLoading(false); }
+    } finally { if (sequence === requestSequence.current) setLoading(false); }
   }, [range, appliedCustom]);
 
-  useEffect(() => { if (range !== 'custom' || appliedCustom) void load(); }, [load, range, appliedCustom]);
+  useEffect(() => {
+    if (range !== 'custom' || appliedCustom) void load();
+    return () => { requestSequence.current += 1; };
+  }, [load, range, appliedCustom]);
 
   const summary = useMemo(() => {
     const observations = records.flatMap((record) => record.observations);
@@ -76,21 +86,13 @@ export function AvailabilityPage() {
   }, [records]);
 
   const buckets = useMemo(() => {
-    const byStart = new Map<string, { start: string; uptime: number; down: number; unknown: number; availability: number | null }>();
-    for (const record of records) for (const point of record.history.items) {
-      const current = byStart.get(point.start_time) ?? { start: point.start_time, uptime: 0, down: 0, unknown: 0, availability: null };
-      current.uptime += point.uptime_seconds; current.down += point.confirmed_non_response_seconds; current.unknown += point.unknown_seconds;
-      const known = current.uptime + current.down;
-      current.availability = known > 0 && current.unknown === 0 ? current.uptime / known * 100 : null;
-      byStart.set(point.start_time, current);
-    }
-    return [...byStart.values()].sort((a, b) => a.start.localeCompare(b.start));
+    return aggregateHistoryBuckets(records);
   }, [records]);
 
   const changeRange = (next: TimeRange) => { setRange(next); if (next !== 'custom') setAppliedCustom(undefined); };
   const applyCustom = () => {
     if (!startDate || !endDate || startDate > endDate) { setError('Choose a valid date range with the start date on or before the end date.'); return; }
-    setAppliedCustom(periodRange('custom', startDate, endDate));
+    setAppliedCustom(periodRange(startDate, endDate));
   };
 
   return <div className="flex flex-col gap-6">

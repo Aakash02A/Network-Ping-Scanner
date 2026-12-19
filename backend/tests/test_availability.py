@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.services.availability import calculate
 from datetime import timezone
@@ -84,4 +84,63 @@ def test_availability_api_summary_history_and_validation(tmp_path):
         assert len(history.json()['items']) == 24
         assert client.get('/api/monitoring/devices/missing/availability').status_code == 404
         assert client.get(f'/api/monitoring/devices/{device_id}/availability?period=custom').status_code == 422
+
+
+def test_availability_api_uses_a_persisted_monitoring_observation_and_reports_partial_coverage(tmp_path):
+    import sqlite3
+
+    path = tmp_path / 'persisted-availability.sqlite3'
+    service = ScanService(ScanRepository(path), Probe(), Settings(max_targets=256, max_active_scans=2))
+    with TestClient(create_app(service)) as client:
+        scan = client.post('/api/scans', json={'target': '127.0.0.1'}).json()
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            if client.get(f"/api/scans/{scan['scan_id']}").json()['status'] == 'completed':
+                break
+            time.sleep(.01)
+        device = client.get('/api/devices').json()['items'][0]
+        session = client.post('/api/monitoring/sessions', json={
+            'name': 'persisted availability', 'interval_seconds': 5, 'timeout_ms': 1000, 'concurrency': 1,
+        }).json()
+        session_id = session['session_id']
+        assert client.post(f'/api/monitoring/sessions/{session_id}/targets', json={
+            'device_ids': [device['device_id']],
+        }).status_code == 201
+        assert client.post(f'/api/monitoring/sessions/{session_id}/start').status_code == 200
+
+        deadline = time.monotonic() + 2
+        observation = None
+        while time.monotonic() < deadline:
+            result = client.get(f'/api/monitoring/sessions/{session_id}/observations?limit=10').json()
+            if result['items']:
+                observation = result['items'][0]
+                break
+            time.sleep(.01)
+        assert observation is not None
+        assert observation['outcome'] == 'response'
+        assert observation['response_time_ms'] == 1.0
+        assert client.post(f'/api/monitoring/sessions/{session_id}/stop').json()['status'] == 'stopped'
+
+        observed_at = datetime.fromisoformat(observation['observed_at'].replace('Z', '+00:00'))
+        end = observed_at + timedelta(seconds=60)
+        summary = client.get(
+            f"/api/monitoring/devices/{device['device_id']}/availability",
+            params={
+                'period': 'custom',
+                'start_time': observed_at.isoformat(),
+                'end_time': end.isoformat(),
+            },
+        ).json()
+        assert summary['uptime_seconds'] == 5.0
+        assert summary['confirmed_non_response_seconds'] == 0.0
+        assert summary['unknown_seconds'] == 55.0
+        assert summary['availability_percentage'] == 100.0
+        assert summary['coverage_percentage'] == 8.333
+
+        with sqlite3.connect(path) as db:
+            persisted = db.execute(
+                'SELECT outcome,response_time_ms,observed_at FROM monitoring_observations WHERE observation_id=?',
+                (observation['observation_id'],),
+            ).fetchone()
+        assert persisted == ('response', 1.0, observation['observed_at'])
 
