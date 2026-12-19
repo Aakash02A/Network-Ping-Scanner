@@ -1,364 +1,122 @@
-import { useState } from 'react';
-import {
-  CheckCircle2,
-  Gauge,
-  Info,
-  ShieldCheck,
-  XCircle,
-} from 'lucide-react';
-import { SampleDataBadge } from '../components/StatusBadge';
-import { ChartCard, DataTableContainer, MetricCard, PageHeader } from '../components/ui';
-import { useNoc } from '../context/NocContext';
-import { INITIAL_AVAILABILITY_ROWS } from '../data/mockData';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, Gauge, Info, ShieldCheck, XCircle } from 'lucide-react';
+import { scannerApi, type AvailabilityHistory, type AvailabilitySummary, type InventoryDevice, type MonitoringObservation } from '../api/client';
+import { ChartCard, DataTableContainer, EmptyState, ErrorState, LoadingState, MetricCard, PageHeader } from '../components/ui';
 
 type TimeRange = '24h' | '7d' | '30d' | 'custom';
+interface DeviceAvailability { device: InventoryDevice; summary: AvailabilitySummary; history: AvailabilityHistory; observations: MonitoringObservation[] }
 
-const RANGE_METRICS: Record<
-  TimeRange,
-  { availability: string; ratio: string; ok: string; fail: string; failPct: string; avgLat: string; label: string }
-> = {
-  '24h': {
-    availability: '98.7%',
-    ratio: '11,370 / 11,520',
-    ok: '11,370',
-    fail: '150',
-    failPct: '1.3%',
-    avgLat: '13.2',
-    label: '24h mean',
-  },
-  '7d': {
-    availability: '99.1%',
-    ratio: '79,914 / 80,640',
-    ok: '79,914',
-    fail: '726',
-    failPct: '0.9%',
-    avgLat: '14.8',
-    label: '7d mean',
-  },
-  '30d': {
-    availability: '99.3%',
-    ratio: '343,180 / 345,600',
-    ok: '343,180',
-    fail: '2,420',
-    failPct: '0.7%',
-    avgLat: '14.1',
-    label: '30d mean',
-  },
-  custom: {
-    availability: '98.9%',
-    ratio: '68,360 / 69,120',
-    ok: '68,360',
-    fail: '760',
-    failPct: '1.1%',
-    avgLat: '13.9',
-    label: 'Custom mean',
-  },
-};
-
-const AVAILABILITY_BARS = [
-  { label: '00:00', pct: 99.2, state: 'ok' as const },
-  { label: '02:00', pct: 98.9, state: 'ok' as const },
-  { label: '04:00', pct: 99.6, state: 'ok' as const },
-  { label: '06:00', pct: 0, state: 'missing' as const },
-  { label: '08:00', pct: 99.1, state: 'ok' as const },
-  { label: '10:00', pct: 95.4, state: 'warn' as const },
-  { label: '12:00', pct: 99.3, state: 'ok' as const },
-  { label: '14:00', pct: 99.7, state: 'ok' as const },
-  { label: '16:00', pct: 99.0, state: 'ok' as const },
-];
+function periodRange(period: TimeRange, startDate: string, endDate: string) {
+  if (period !== 'custom') return undefined;
+  return { start_time: `${startDate}T00:00:00Z`, end_time: `${endDate}T23:59:59.999Z` };
+}
+function percent(value: number | null) { return value === null ? 'Insufficient data' : `${value.toFixed(2)}%`; }
+function dateLabel(value: string, period: TimeRange) {
+  const date = new Date(value);
+  return period === '24h' ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
 
 export function AvailabilityPage() {
-  const { showToast } = useNoc();
   const [range, setRange] = useState<TimeRange>('24h');
-  const [startDate, setStartDate] = useState('2026-12-09');
-  const [endDate, setEndDate] = useState('2026-12-16');
-  const [hoveredBar, setHoveredBar] = useState<number | null>(null);
+  const [startDate, setStartDate] = useState(() => new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));
+  const [endDate, setEndDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [appliedCustom, setAppliedCustom] = useState<{ start_time: string; end_time: string }>();
+  const [records, setRecords] = useState<DeviceAvailability[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string>();
 
-  const metrics = RANGE_METRICS[range];
-
-  return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Availability & Uptime History"
-        subtitle="SLA uptime percentages, check success ratios, and latency baselines from recorded SQLite logs"
-        badge={<SampleDataBadge />}
-        actions={
-          <div
-            className="inline-flex flex-wrap items-center gap-1 p-1 rounded-[8px] bg-noc-card border border-noc-border"
-            role="group"
-            aria-label="Availability timeframe"
-          >
-            {(
-              [
-                { id: '24h', label: '24 Hours' },
-                { id: '7d', label: '7 Days' },
-                { id: '30d', label: '30 Days' },
-                { id: 'custom', label: 'Custom' },
-              ] as const
-            ).map((tf) => (
-              <button
-                key={tf.id}
-                type="button"
-                onClick={() => setRange(tf.id)}
-                className={`px-2.5 py-1 rounded-[6px] text-[12px] font-medium transition-colors whitespace-nowrap ${
-                  range === tf.id
-                    ? 'bg-noc-accent text-white'
-                    : 'text-noc-text-secondary hover:text-noc-text hover:bg-noc-surface'
-                }`}
-              >
-                {tf.label}
-              </button>
-            ))}
-          </div>
+  const load = useCallback(async () => {
+    setLoading(true); setError(undefined);
+    try {
+      const firstPage = await scannerApi.listDevices({ limit: 100, offset: 0, sort_by: 'last_seen', sort_order: 'desc' });
+      const allDevices = [...firstPage.items];
+      for (let offset = firstPage.items.length; offset < firstPage.total; offset += 100) {
+        const page = await scannerApi.listDevices({ limit: 100, offset, sort_by: 'last_seen', sort_order: 'desc' });
+        allDevices.push(...page.items);
+      }
+      const queryPeriod = range;
+      const rangeParams = range === 'custom' ? appliedCustom : undefined;
+      const loaded = await Promise.all(allDevices.map(async (device) => {
+        const [summary, history] = await Promise.all([
+          scannerApi.deviceAvailability(device.device_id, queryPeriod, rangeParams),
+          scannerApi.deviceAvailabilityHistory(device.device_id, queryPeriod, rangeParams),
+        ]);
+        const observations: MonitoringObservation[] = [];
+        let offset = 0;
+        while (true) {
+          const page = await scannerApi.deviceMonitoringObservations(device.device_id, {
+            start_time: summary.start_time, end_time: summary.end_time, limit: 100, offset,
+          });
+          observations.push(...page.items);
+          offset += page.items.length;
+          if (offset >= page.total || page.items.length === 0) break;
         }
-      />
+        return { device, summary, history, observations };
+      }));
+      setRecords(loaded.filter((record) => record.observations.length > 0));
+    } catch (err) {
+      setRecords([]);
+      setError(err instanceof Error ? err.message : 'Availability data could not be loaded.');
+    } finally { setLoading(false); }
+  }, [range, appliedCustom]);
 
-      {range === 'custom' && (
-        <section className="noc-card p-4 sm:p-5 flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-wrap items-end gap-4">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[12px] font-medium text-noc-text-secondary">Start Date</span>
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="noc-input h-9 px-3 font-mono text-[12.5px]"
-              />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[12px] font-medium text-noc-text-secondary">End Date</span>
-              <input
-                type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="noc-input h-9 px-3 font-mono text-[12.5px]"
-              />
-            </label>
-          </div>
-          <button
-            type="button"
-            onClick={() =>
-              showToast({
-                tone: 'info',
-                title: 'Custom Window Applied',
-                message: `Displaying recorded checks from ${startDate} to ${endDate}.`,
-              })
-            }
-            className="h-9 px-4 rounded-[8px] bg-noc-accent hover:bg-noc-accent-hover text-white text-[13px] font-medium transition-colors whitespace-nowrap"
-          >
-            Apply Range
-          </button>
-        </section>
-      )}
+  useEffect(() => { if (range !== 'custom' || appliedCustom) void load(); }, [load, range, appliedCustom]);
 
-      {/* 4 Summary KPIs */}
+  const summary = useMemo(() => {
+    const observations = records.flatMap((record) => record.observations);
+    const successful = observations.filter((item) => item.outcome === 'response');
+    const failed = observations.filter((item) => item.outcome === 'no_response');
+    const latencies = successful.map((item) => item.response_time_ms).filter((value): value is number => value !== null);
+    const uptime = records.reduce((total, item) => total + item.summary.uptime_seconds, 0);
+    const known = records.reduce((total, item) => total + item.summary.uptime_seconds + item.summary.confirmed_non_response_seconds, 0);
+    const coverage = records.length ? records.reduce((total, item) => total + item.summary.coverage_percentage, 0) / records.length : 0;
+    // Percentages from sparse periods are withheld: every monitored device must have complete time coverage.
+    const availability = records.length && records.every((item) => item.summary.coverage_percentage >= 100) && known > 0 ? uptime / known * 100 : null;
+    return { successful: successful.length, failed: failed.length, latency: latencies.length ? latencies.reduce((a, b) => a + b, 0) / latencies.length : null, availability, coverage };
+  }, [records]);
+
+  const buckets = useMemo(() => {
+    const byStart = new Map<string, { start: string; uptime: number; down: number; unknown: number; availability: number | null }>();
+    for (const record of records) for (const point of record.history.items) {
+      const current = byStart.get(point.start_time) ?? { start: point.start_time, uptime: 0, down: 0, unknown: 0, availability: null };
+      current.uptime += point.uptime_seconds; current.down += point.confirmed_non_response_seconds; current.unknown += point.unknown_seconds;
+      const known = current.uptime + current.down;
+      current.availability = known > 0 && current.unknown === 0 ? current.uptime / known * 100 : null;
+      byStart.set(point.start_time, current);
+    }
+    return [...byStart.values()].sort((a, b) => a.start.localeCompare(b.start));
+  }, [records]);
+
+  const changeRange = (next: TimeRange) => { setRange(next); if (next !== 'custom') setAppliedCustom(undefined); };
+  const applyCustom = () => {
+    if (!startDate || !endDate || startDate > endDate) { setError('Choose a valid date range with the start date on or before the end date.'); return; }
+    setAppliedCustom(periodRange('custom', startDate, endDate));
+  };
+
+  return <div className="flex flex-col gap-6">
+    <PageHeader title="Availability & Uptime History" subtitle="Availability and probe history calculated from persisted backend monitoring observations"
+      actions={<div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-[8px] bg-noc-card border border-noc-border" role="group" aria-label="Availability timeframe">
+        {([['24h', '24 Hours'], ['7d', '7 Days'], ['30d', '30 Days'], ['custom', 'Custom']] as const).map(([id, label]) => <button key={id} type="button" onClick={() => changeRange(id)} className={`px-2.5 py-1 rounded-[6px] text-[12px] font-medium transition-colors whitespace-nowrap ${range === id ? 'bg-noc-accent text-white' : 'text-noc-text-secondary hover:text-noc-text hover:bg-noc-surface'}`}>{label}</button>)}
+      </div>} />
+    {range === 'custom' && <section className="noc-card p-4 sm:p-5 flex flex-wrap items-end justify-between gap-4"><div className="flex flex-wrap items-end gap-4">
+      <label className="flex flex-col gap-1.5"><span className="text-[12px] font-medium text-noc-text-secondary">Start Date</span><input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="noc-input h-9 px-3 font-mono text-[12.5px]" /></label>
+      <label className="flex flex-col gap-1.5"><span className="text-[12px] font-medium text-noc-text-secondary">End Date</span><input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="noc-input h-9 px-3 font-mono text-[12.5px]" /></label>
+    </div><button type="button" onClick={applyCustom} className="h-9 px-4 rounded-[8px] bg-noc-accent hover:bg-noc-accent-hover text-white text-[13px] font-medium">Apply Range</button></section>}
+    {error && <ErrorState title="Availability data unavailable" description={error} action={<button type="button" onClick={() => void load()} className="h-9 px-4 rounded-[8px] bg-noc-critical text-white text-[13px] font-medium">Retry</button>} />}
+    {loading ? <section className="noc-card"><LoadingState label="Loading persisted availability data…" /></section> : !error && records.length === 0 ? <section className="noc-card"><EmptyState icon={<ShieldCheck className="w-6 h-6" />} title="No monitored devices" description="The backend has no monitored device observations for this period. Start monitoring an inventory device to build availability history." /></section> : null}
+    {!loading && !error && records.length > 0 && <>
       <section aria-label="Availability summary metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <MetricCard
-          label="Overall Availability"
-          value={metrics.availability}
-          supporting={metrics.ratio}
-          icon={<ShieldCheck className="w-4 h-4" strokeWidth={1.9} />}
-          tone="success"
-        />
-        <MetricCard
-          label="Successful Checks"
-          value={metrics.ok}
-          supporting="Recorded ICMP replies"
-          icon={<CheckCircle2 className="w-4 h-4" strokeWidth={1.9} />}
-          tone="success"
-        />
-        <MetricCard
-          label="Failed Checks"
-          value={metrics.fail}
-          supporting={`${metrics.failPct} packet loss`}
-          icon={<XCircle className="w-4 h-4" strokeWidth={1.9} />}
-          tone="critical"
-        />
-        <MetricCard
-          label="Average Latency"
-          value={metrics.avgLat}
-          unit="ms"
-          supporting={metrics.label}
-          icon={<Gauge className="w-4 h-4" strokeWidth={1.9} />}
-          tone="info"
-        />
+        <MetricCard label="Overall Availability" value={percent(summary.availability)} supporting={summary.availability === null ? `Insufficient coverage · ${summary.coverage.toFixed(2)}% average` : 'Complete observed coverage'} icon={<ShieldCheck className="w-4 h-4" />} tone={summary.availability === null ? 'warning' : 'success'} />
+        <MetricCard label="Successful Checks" value={summary.successful.toLocaleString()} supporting="Persisted ICMP replies" icon={<CheckCircle2 className="w-4 h-4" />} tone="success" />
+        <MetricCard label="Failed Checks" value={summary.failed.toLocaleString()} supporting="Confirmed no-response probes" icon={<XCircle className="w-4 h-4" />} tone="critical" />
+        <MetricCard label="Average Latency" value={summary.latency === null ? 'No successful checks' : summary.latency.toFixed(2)} unit={summary.latency === null ? undefined : 'ms'} supporting="Successful observations only" icon={<Gauge className="w-4 h-4" />} tone="info" />
       </section>
-
-      {/* Data Integrity Notice */}
-      <div className="rounded-[10px] bg-[color:var(--noc-info-soft)] border border-noc-info/25 px-4 py-3 flex items-start sm:items-center gap-3">
-        <Info className="w-4 h-4 text-noc-info shrink-0 mt-0.5 sm:mt-0" strokeWidth={2} />
-        <p className="text-[12.5px] leading-[1.5] text-noc-text-secondary">
-          Availability is computed strictly from recorded SQLite monitoring checks (Successful / Total Recorded). Unmonitored intervals when the local collector was offline are marked as Missing Data and excluded from failure ratios.
-        </p>
-      </div>
-
-      {/* 2 Charts */}
+      <div className="rounded-[10px] bg-[color:var(--noc-info-soft)] border border-noc-info/25 px-4 py-3 flex items-start sm:items-center gap-3"><Info className="w-4 h-4 text-noc-info shrink-0 mt-0.5 sm:mt-0" /><p className="text-[12.5px] leading-[1.5] text-noc-text-secondary">Availability uses the backend’s persisted SQLite observations. Gaps, probe errors, and time outside monitoring coverage remain unknown. Availability is withheld unless every listed device has complete coverage for the selected period.</p></div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <ChartCard
-          title="Availability & Check Outcomes"
-          subtitle="2-hour interval uptime % (dashed = collector offline)"
-          actions={
-            hoveredBar !== null && AVAILABILITY_BARS[hoveredBar] ? (
-              <span className="px-2.5 py-1 rounded-[6px] bg-noc-surface border border-noc-border font-mono text-[11.5px] tabular-nums text-noc-text">
-                {AVAILABILITY_BARS[hoveredBar].label}:{' '}
-                {AVAILABILITY_BARS[hoveredBar].state === 'missing'
-                  ? 'Missing Data'
-                  : `${AVAILABILITY_BARS[hoveredBar].pct}%`}
-              </span>
-            ) : undefined
-          }
-        >
-          <svg viewBox="0 0 520 164" className="w-full h-[168px]" role="img" aria-label="Availability check outcome bar chart">
-            <line x1="40" y1="20" x2="500" y2="20" stroke="var(--noc-border)" strokeWidth="1" strokeDasharray="3 4" />
-            <line x1="40" y1="75" x2="500" y2="75" stroke="var(--noc-border)" strokeWidth="1" strokeDasharray="3 4" />
-            <line x1="40" y1="130" x2="500" y2="130" stroke="var(--noc-border)" strokeWidth="1" />
-            <text x="34" y="24" textAnchor="end" fill="var(--noc-text-muted)" className="font-mono text-[11px]">100%</text>
-            <text x="34" y="79" textAnchor="end" fill="var(--noc-text-muted)" className="font-mono text-[11px]">95%</text>
-            <text x="34" y="134" textAnchor="end" fill="var(--noc-text-muted)" className="font-mono text-[11px]">90%</text>
-
-            {AVAILABILITY_BARS.map((b, idx) => {
-              const x = 54 + idx * 50;
-              const h = b.state === 'missing' ? 86 : Math.max(16, Math.round(((b.pct - 88) / 12) * 108));
-              const y = 130 - h;
-              const fill =
-                b.state === 'missing'
-                  ? 'rgba(120, 129, 159, 0.25)'
-                  : b.state === 'warn'
-                    ? '#FFB020'
-                    : '#00D68F';
-              return (
-                <g
-                  key={b.label}
-                  className="cursor-pointer"
-                  onMouseEnter={() => setHoveredBar(idx)}
-                  onMouseLeave={() => setHoveredBar(null)}
-                >
-                  <rect
-                    x={x}
-                    y={y}
-                    width="28"
-                    height={h}
-                    rx="4"
-                    fill={fill}
-                    stroke={b.state === 'missing' ? '#78819F' : undefined}
-                    strokeDasharray={b.state === 'missing' ? '3 2' : undefined}
-                    opacity={hoveredBar === null || hoveredBar === idx ? 1 : 0.6}
-                  />
-                  {(idx === 0 || idx === 3 || idx === 8) && (
-                    <text
-                      x={x + 14}
-                      y="150"
-                      textAnchor="middle"
-                      fill="var(--noc-text-muted)"
-                      className="font-mono text-[11px]"
-                    >
-                      {b.state === 'missing' ? 'Missing' : b.label}
-                    </text>
-                  )}
-                </g>
-              );
-            })}
-          </svg>
-        </ChartCard>
-
-        <ChartCard
-          title="Latency Baseline Trend"
-          subtitle="Mean round-trip latency (ms) across recorded monitoring intervals"
-        >
-          <svg viewBox="0 0 520 164" className="w-full h-[168px]" role="img" aria-label="Availability latency trend chart">
-            <defs>
-              <linearGradient id="availLatGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#6938F5" stopOpacity="0.28" />
-                <stop offset="100%" stopColor="#6938F5" stopOpacity="0.01" />
-              </linearGradient>
-            </defs>
-            <line x1="40" y1="20" x2="500" y2="20" stroke="var(--noc-border)" strokeWidth="1" strokeDasharray="3 4" />
-            <line x1="40" y1="75" x2="500" y2="75" stroke="var(--noc-border)" strokeWidth="1" strokeDasharray="3 4" />
-            <line x1="40" y1="130" x2="500" y2="130" stroke="var(--noc-border)" strokeWidth="1" />
-            <text x="34" y="24" textAnchor="end" fill="var(--noc-text-muted)" className="font-mono text-[11px]">40ms</text>
-            <text x="34" y="79" textAnchor="end" fill="var(--noc-text-muted)" className="font-mono text-[11px]">20ms</text>
-            <text x="34" y="134" textAnchor="end" fill="var(--noc-text-muted)" className="font-mono text-[11px]">0ms</text>
-            <path
-              d="M 52 104 L 100 102 L 148 98 L 196 106 L 244 88 L 292 68 L 340 92 L 388 96 L 436 100 L 492 94 L 492 130 L 52 130 Z"
-              fill="url(#availLatGrad)"
-            />
-            <polyline
-              fill="none"
-              stroke="#6938F5"
-              strokeWidth="2.5"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              points="52,104 100,102 148,98 196,106 244,88 292,68 340,92 388,96 436,100 492,94"
-            />
-            <text x="52" y="150" fill="var(--noc-text-muted)" className="font-mono text-[11px]">00:00</text>
-            <text x="272" y="150" textAnchor="middle" fill="var(--noc-text-muted)" className="font-mono text-[11px]">08:00</text>
-            <text x="492" y="150" textAnchor="end" fill="var(--noc-text-muted)" className="font-mono text-[11px]">16:00</text>
-          </svg>
-        </ChartCard>
+        <ChartCard title="Availability & Check Outcomes" subtitle="Backend availability buckets; unobserved buckets remain unknown"><div className="p-4 space-y-3 max-h-[220px] overflow-y-auto">{buckets.length ? buckets.map((point) => <div key={point.start} className="grid grid-cols-[70px_1fr_90px] items-center gap-3 text-[12px]"><span className="font-mono text-noc-text-muted">{dateLabel(point.start, range)}</span><div className="h-2 rounded bg-noc-surface overflow-hidden"><div className={`h-full ${point.availability === null ? 'bg-noc-border' : point.availability < 95 ? 'bg-noc-warning' : 'bg-noc-success'}`} style={{ width: `${point.availability ?? 0}%` }} /></div><span className="text-right font-mono text-noc-text-secondary">{percent(point.availability)}</span></div>) : <p className="text-sm text-noc-text-secondary">No history buckets returned.</p>}</div></ChartCard>
+        <ChartCard title="Successful Probe Latency" subtitle="Mean RTT calculated only from successful persisted observations"><div className="p-4 space-y-3 max-h-[220px] overflow-y-auto">{records.flatMap((record) => record.observations.filter((item) => item.outcome === 'response' && item.response_time_ms !== null).map((item) => ({ ip: record.device.ip_address, item }))).map(({ ip, item }) => <div key={item.observation_id} className="grid grid-cols-[130px_1fr_70px] items-center gap-3 text-[12px]"><span className="font-mono text-noc-text-secondary">{ip}</span><span className="font-mono text-noc-text-muted">{new Date(item.observed_at).toLocaleString()}</span><span className="text-right font-mono text-noc-text">{item.response_time_ms?.toFixed(2)} ms</span></div>)}{summary.latency === null && <p className="text-sm text-noc-text-secondary">No successful observations with latency in this period.</p>}</div></ChartCard>
       </div>
-
-      {/* Availability Records Table */}
-      <DataTableContainer
-        title="Device Availability Records"
-        subtitle="Calculated from recorded SQLite check logs"
-      >
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="border-b border-noc-border bg-noc-surface/40">
-              <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">
-                Device
-              </th>
-              <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">
-                IP Address
-              </th>
-              <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted text-right">
-                Successful
-              </th>
-              <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted text-right">
-                Failed
-              </th>
-              <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted text-right">
-                Availability
-              </th>
-              <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted text-right">
-                Last Checked
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-noc-border-subtle">
-            {INITIAL_AVAILABILITY_ROWS.map((row) => (
-              <tr key={row.ip} className="hover:bg-noc-surface/50 transition-colors">
-                <td className="px-4 py-3 text-[13px] font-medium text-noc-text">
-                  {row.hostname}
-                </td>
-                <td className="px-4 py-3 font-mono text-[12.5px] tabular-nums text-noc-text">
-                  {row.ip}
-                </td>
-                <td className="px-4 py-3 font-mono text-[12.5px] tabular-nums text-noc-text text-right">
-                  {row.successful.toLocaleString()}
-                </td>
-                <td
-                  className={`px-4 py-3 font-mono text-[12.5px] tabular-nums text-right ${
-                    row.failed > 50 ? 'text-noc-critical' : 'text-noc-text-secondary'
-                  }`}
-                >
-                  {row.failed.toLocaleString()}
-                </td>
-                <td
-                  className={`px-4 py-3 font-mono text-[12.5px] font-semibold tabular-nums text-right ${
-                    row.tone === 'warning' ? 'text-noc-warning' : 'text-noc-success'
-                  }`}
-                >
-                  {row.availabilityPct}
-                </td>
-                <td className="px-4 py-3 font-mono text-[12px] tabular-nums text-noc-text-secondary text-right">
-                  {row.lastChecked}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </DataTableContainer>
-    </div>
-  );
+      <DataTableContainer title="Device Availability Records" subtitle="Actual inventory devices with monitoring observations"><table className="w-full text-left border-collapse"><thead><tr className="border-b border-noc-border bg-noc-surface/40">{['Device', 'IP Address', 'Successful', 'Failed', 'Availability', 'Coverage'].map((label) => <th key={label} scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted text-right first:text-left">{label}</th>)}</tr></thead><tbody className="divide-y divide-noc-border-subtle">{records.map(({ device, summary: item, observations }) => { const successful = observations.filter((o) => o.outcome === 'response').length; const failed = observations.filter((o) => o.outcome === 'no_response').length; const complete = item.coverage_percentage >= 100; return <tr key={device.device_id} className="hover:bg-noc-surface/50"><td className="px-4 py-3 text-[13px] font-medium text-noc-text">{device.name || device.hostname || device.ip_address}</td><td className="px-4 py-3 font-mono text-[12.5px] text-noc-text">{device.ip_address}</td><td className="px-4 py-3 font-mono text-right text-noc-text">{successful}</td><td className="px-4 py-3 font-mono text-right text-noc-text-secondary">{failed}</td><td className="px-4 py-3 font-mono text-right text-noc-text">{complete ? percent(item.availability_percentage) : 'Insufficient data'}</td><td className="px-4 py-3 font-mono text-right text-noc-text-secondary">{item.coverage_percentage.toFixed(2)}%</td></tr>; })}</tbody></table></DataTableContainer>
+    </>}
+  </div>;
 }

@@ -12,6 +12,7 @@ export function LiveMonitorPage() {
   const [sessionId,setSessionId]=useState('');
   const [targets,setTargets]=useState<MonitoringTarget[]>([]);
   const [observations,setObservations]=useState<MonitoringObservation[]>([]);
+  const [latestObservations,setLatestObservations]=useState<MonitoringObservation[]>([]);
   const [devices,setDevices]=useState<InventoryDevice[]>([]);
   const [selectedDevice,setSelectedDevice]=useState('');
   const [name,setName]=useState('Live Monitor');
@@ -20,24 +21,37 @@ export function LiveMonitorPage() {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [connected,setConnected]=useState(false);
-  const refreshing=useRef(false);
+  const refreshSequence=useRef(0);
   const selected=sessions.find(s=>s.session_id===sessionId);
 
   const refresh=useCallback(async (chosenId=sessionId)=>{
-    if(refreshing.current)return;
-    refreshing.current=true;
+    const sequence=++refreshSequence.current;
+    let healthOk=false;
     try {
-      const [health,ss,dd]=await Promise.all([scannerApi.health(),scannerApi.listMonitoringSessions(),scannerApi.listDevices({limit:100})]);
-      void health;
-      setConnected(true); setError(''); setSessions(ss.items); setDevices(dd.items);
+      await scannerApi.health();
+      healthOk=true;
+      if(sequence!==refreshSequence.current)return;
+      const [ss,dd]=await Promise.all([scannerApi.listMonitoringSessions(),scannerApi.listDevices({limit:100})]);
       const id=chosenId&&ss.items.some(s=>s.session_id===chosenId)?chosenId:ss.items[0]?.session_id||'';
-      setSessionId(id);
+      let tt:MonitoringTarget[]=[];
+      let oo:MonitoringObservation[]=[];
+      let latest:MonitoringObservation[]=[];
       if(id){
-        const [tt,oo]=await Promise.all([scannerApi.listMonitoringTargets(id),scannerApi.monitoringObservations(id,50)]);
-        setTargets(tt.items); setObservations(oo.items);
-      } else {setTargets([]);setObservations([]);}
-    } catch(e) { setConnected(false); setError(e instanceof ApiRequestError?e.message:'Unable to load monitoring data.'); }
-    finally {refreshing.current=false;setLoading(false);}
+        const [targetResponse,observationResponse,statusResponse]=await Promise.all([
+          scannerApi.listMonitoringTargets(id),scannerApi.monitoringObservations(id,50),scannerApi.monitoringStatus(),
+        ]);
+        tt=targetResponse.items;
+        oo=observationResponse.items;
+        latest=statusResponse.latest_observations.filter(o=>o.session_id===id);
+      }
+      if(sequence!==refreshSequence.current)return;
+      setConnected(true); setError(''); setSessions(ss.items); setDevices(dd.items); setSessionId(id);
+      setTargets(tt); setObservations(oo); setLatestObservations(latest);
+    } catch(e) {
+      if(sequence!==refreshSequence.current)return;
+      setConnected(healthOk); setError(e instanceof ApiRequestError?e.message:'Unable to load monitoring data.');
+      setSessions([]); setDevices([]); setSessionId(''); setTargets([]); setObservations([]); setLatestObservations([]);
+    } finally {if(sequence===refreshSequence.current)setLoading(false);}
   },[sessionId]);
 
   useEffect(()=>{ void refresh(''); },[]); // Initial connection and data load.
@@ -48,18 +62,32 @@ export function LiveMonitorPage() {
     return ()=>{active=false;clearTimeout(timer);};
   },[refresh,sessionId]);
 
-  const act=async(action:()=>Promise<unknown>)=>{setBusy(true);setError('');try{await action();await refresh(sessionId);}catch(e){setError(e instanceof Error?e.message:'Monitoring request failed.');}finally{setBusy(false);}};
+  const act=async(action:()=>Promise<unknown>)=>{
+    setBusy(true);setError('');
+    try {
+      const result=await action();
+      const createdSession=result&&typeof result==='object'&&'session_id' in result?String(result.session_id):'';
+      if(createdSession)setSessionId(createdSession);
+      await refresh(createdSession||sessionId);
+    } catch(e) {
+      const message=e instanceof Error?e.message:'Monitoring request failed.';
+      await refresh(sessionId);
+      setError(message);
+    } finally {setBusy(false);}
+  };
   const create=async()=>{
-    await act(async()=>{const s=await scannerApi.createMonitoringSession({name:name.trim()||'Live Monitor',interval_seconds:interval,timeout_ms:2000,concurrency:8});setSessionId(s.session_id);});
+    await act(()=>scannerApi.createMonitoringSession({name:name.trim()||'Live Monitor',interval_seconds:interval,timeout_ms:2000,concurrency:8}));
   };
   const latestByTarget=useMemo(()=>{
     const map=new Map<string,MonitoringObservation>();
-    for(const o of observations)if(o.target_id&&!map.has(o.target_id))map.set(o.target_id,o);
+    for(const o of latestObservations)if(o.target_id&&!map.has(o.target_id))map.set(o.target_id,o);
     return map;
-  },[observations]);
+  },[latestObservations]);
   const responseCount=[...latestByTarget.values()].filter(o=>o.outcome==='response').length;
   const noResponseCount=[...latestByTarget.values()].filter(o=>o.outcome==='no_response').length;
-  const latency=observations.filter(o=>o.outcome==='response'&&o.response_time_ms!==null).slice(0,11).reverse();
+  const successfulObservations=observations.filter(o=>o.outcome==='response'&&o.response_time_ms!==null);
+  const latency=successfulObservations.slice(0,11).reverse();
+  const latestSuccessful=successfulObservations[0];
   const points=latency.map((o,i)=>({x:44+(latency.length>1?576*i/(latency.length-1):0),y:152-Math.min(45,o.response_time_ms||0)/45*134,ms:o.response_time_ms||0}));
   const path=points.map((p,i)=>`${i?'L':'M'} ${p.x} ${p.y}`).join(' ');
 
@@ -68,7 +96,7 @@ export function LiveMonitorPage() {
     {!connected&&<ErrorState icon={<WifiOff className="w-5 h-5"/>} title="Local FastAPI Backend Disconnected" description={error||'Connect to the configured local backend to view real monitoring data.'} action={<button type="button" onClick={()=>void refresh(sessionId)} className="h-9 px-4 rounded bg-noc-accent text-white">Retry connection</button>}/>}
     {connected&&error&&<div role="alert" className="noc-card p-3 text-noc-critical">{error}</div>}
     <section className="noc-card p-5 flex flex-wrap items-end gap-4">
-      <label className="flex flex-col gap-1.5 min-w-[220px]"><span className="text-[12.5px] font-medium">Monitoring session</span><select aria-label="Monitoring session" value={sessionId} onChange={e=>setSessionId(e.target.value)} className="noc-input h-9 px-3"><option value="">Select a session</option>{sessions.map(s=><option key={s.session_id} value={s.session_id}>{s.name} · {s.status}</option>)}</select></label>
+      <label className="flex flex-col gap-1.5 min-w-[220px]"><span className="text-[12.5px] font-medium">Monitoring session</span><select aria-label="Monitoring session" disabled={busy} value={sessionId} onChange={e=>{const id=e.target.value;setSessionId(id);setTargets([]);setObservations([]);setLatestObservations([]);setLoading(true);void refresh(id);}} className="noc-input h-9 px-3"><option value="">Select a session</option>{sessions.map(s=><option key={s.session_id} value={s.session_id}>{s.name} · {s.status}</option>)}</select></label>
       <label className="flex flex-col gap-1.5"><span className="text-[12.5px] font-medium">New session name</span><input value={name} onChange={e=>setName(e.target.value)} className="noc-input h-9 px-3" maxLength={120}/></label>
       <label className="flex flex-col gap-1.5"><span className="text-[12.5px] font-medium">Interval</span><select value={interval} onChange={e=>setInterval(Number(e.target.value))} className="noc-input h-9 px-3">{[5,15,30,60,300].map(x=><option key={x} value={x}>{x}s</option>)}</select></label>
       <button disabled={!connected||busy} onClick={()=>void create()} className="h-9 px-4 rounded bg-noc-accent text-white disabled:opacity-50">Create session</button>
@@ -85,7 +113,7 @@ export function LiveMonitorPage() {
       <MetricCard label="Configured Targets" value={String(targets.length)} supporting="Selected devices" icon={<Activity className="w-4 h-4"/>} tone="accent"/>
       <MetricCard label="Latest Responses" value={String(responseCount)} supporting="Last recorded outcome" icon={<Activity className="w-4 h-4"/>} tone="success"/>
       <MetricCard label="No Response" value={String(noResponseCount)} supporting="Does not prove offline" icon={<WifiOff className="w-4 h-4"/>} tone="critical"/>
-      <MetricCard label="Latest RTT" value={latency[latency.length-1]?.response_time_ms?.toFixed(1)||'—'} unit={latency.length?'ms':undefined} supporting={fmt(observations[0]?.observed_at)} icon={<Activity className="w-4 h-4"/>} tone="info"/>
+      <MetricCard label="Latest RTT" value={latestSuccessful?.response_time_ms?.toFixed(1)||'—'} unit={latestSuccessful?'ms':undefined} supporting={fmt(latestSuccessful?.observed_at)} icon={<Activity className="w-4 h-4"/>} tone="info"/>
     </section>
     {loading?<div role="status" className="noc-card p-6">Loading monitoring data…</div>:!selected?<div className="noc-card"><EmptyState icon={<Activity className="w-6 h-6 text-noc-accent"/>} title="No Monitoring Session" description="Create a session and add inventory devices to begin recording backend observations." action={<button onClick={()=>navigate('devices')} className="h-9 px-4 rounded bg-noc-accent text-white">Open Devices</button>}/></div>:<div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
       <div className="xl:col-span-8 flex flex-col gap-5"><ChartCard title="Recorded ICMP Response Times" subtitle="Recent successful observations from the backend"><svg viewBox="0 0 640 176" className="w-full h-[180px]" role="img" aria-label="Recorded response time chart"><line x1="44" y1="152" x2="620" y2="152" stroke="var(--noc-border)"/><line x1="44" y1="18" x2="620" y2="18" stroke="var(--noc-border)" strokeDasharray="3 4"/>{points.length>1&&<path d={path} fill="none" stroke="#4299F5" strokeWidth="2.4"/>}{points.map((p,i)=><circle key={i} cx={p.x} cy={p.y} r="3.5" fill="#4299F5"><title>{p.ms} ms</title></circle>)}</svg></ChartCard>

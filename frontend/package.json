@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
+    "test:availability": "node --test tests/availability.test.mjs",
     "preview": "vite preview",
     "clean": "node -e \"import('node:fs/promises').then(({rm}) => rm('dist', {recursive: true, force: true}))\"",
     "lint": "tsc --noEmit"

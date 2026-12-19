@@ -105,8 +105,18 @@ class MonitoringRepository:
 
     def record(self, sid, target, cycle_id, result):
         with self._connect() as db:
+            # A target can be removed while its async probe is in flight. Do not
+            # let that stale snapshot create a foreign-key failure that stops
+            # the entire monitoring session.
+            exists = db.execute(
+                "SELECT 1 FROM monitoring_targets WHERE target_id=? AND session_id=?",
+                (target['target_id'], sid),
+            ).fetchone()
+            if exists is None:
+                return False
             db.execute("INSERT OR IGNORE INTO monitoring_observations(session_id,target_id,device_id,ip_address,cycle_id,outcome,response_time_ms,error_code,observed_at) VALUES(?,?,?,?,?,?,?,?,?)",
                        (sid,target['target_id'],target['device_id'],target['ip_address'],cycle_id,result.outcome.value,result.response_time_ms,result.error_code,result.timestamp.isoformat()))
+            return True
 
     def observations(self, *, session_id=None, device_id=None, outcome=None, start_time=None, end_time=None, limit=50, offset=0):
         clauses=[]; params=[]
@@ -158,3 +168,17 @@ class MonitoringRepository:
         cutoff=(datetime.now(timezone.utc)-timedelta(days=days)).isoformat()
         with self._connect() as db:
             return db.execute("DELETE FROM monitoring_observations WHERE observed_at<?",(cutoff,)).rowcount
+
+    def availability_observations(self, device_id, start_time, end_time):
+        """Return persisted observations with their session's configured interval."""
+        with self._connect() as db:
+            device = db.execute("SELECT device_id FROM devices WHERE device_id=?", (device_id,)).fetchone()
+            if device is None:
+                return None
+            return [dict(row) for row in db.execute("""
+                SELECT o.observed_at,o.outcome,s.interval_seconds,o.session_id,o.target_id
+                FROM monitoring_observations o
+                JOIN monitoring_sessions s ON s.session_id=o.session_id
+                WHERE o.device_id=? AND o.observed_at < ? AND o.observed_at >= ?
+                ORDER BY o.observed_at,o.observation_id
+            """, (device_id, end_time, start_time))]

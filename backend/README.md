@@ -29,7 +29,16 @@ Monitoring runs in the backend independently of browser connections and stops wh
 
 Configuration: `NPS_MONITORING_DEFAULT_INTERVAL_SECONDS` defaults to 30 seconds (valid 1–3600; API sessions accept 5–3600), and `NPS_MONITORING_RETENTION_DAYS` defaults to 30 (valid 1–3650). Sessions default to a 2000 ms probe timeout and concurrency 8. Session concurrency is capped by `NPS_MAX_CONCURRENCY`; the same configured global bound applies across monitoring sessions. Retention removes only monitoring observations, never scan history, devices, or networks.
 
-Monitoring routes: `GET/POST /api/monitoring/sessions`; `GET /api/monitoring/sessions/{session_id}`; session `/start`, `/stop`, and safe `DELETE`; session `/targets` list/add and `/{target_id}` enable/disable/delete; `GET /api/monitoring/observations`, `/sessions/{session_id}/observations`, `/devices/{device_id}/observations`; and `GET /api/monitoring/status`. Observation APIs support pagination, time range, session, device, and outcome filters. `response`, `no_response`, and `error` are distinct. No-response is not proof of offline status, and errors are not downtime. Availability metrics are not calculated yet.
+Monitoring routes: `GET/POST /api/monitoring/sessions`; `GET /api/monitoring/sessions/{session_id}`; session `/start`, `/stop`, and safe `DELETE`; session `/targets` list/add and `/{target_id}` enable/disable/delete; `GET /api/monitoring/observations`, `/sessions/{session_id}/observations`, `/devices/{device_id}/observations`; and `GET /api/monitoring/status`. Observation APIs support pagination, time range, session, device, and outcome filters. `response`, `no_response`, and `error` are distinct. No-response is not proof of offline status, and errors are not downtime.
+
+### Availability (implemented)
+
+- `GET /api/monitoring/devices/{device_id}/availability?period=24h|7d|30d|custom`
+- `GET /api/monitoring/devices/{device_id}/availability/history?period=24h|7d|30d|custom`
+
+For `period=custom`, provide both `start_time` and `end_time` as ISO-8601 timestamps; ranges are limited to 366 days. Presets end at request time. The summary returns uptime seconds, confirmed non-response seconds, unknown seconds, availability percentage, and coverage percentage. Percentage is uptime divided by known (uptime + confirmed non-response) time; it is `null` when no time is known. History returns 1-hour buckets for 24h, 6-hour buckets for 7d, and 24-hour buckets for 30d/custom. Bucket edges are clipped to the requested range.
+
+Method: each persisted observation supports at most the monitoring session's configured interval beginning at its timestamp, clipped at that target's next observation in the same session and at the requested range edges. Only `response` and `no_response` contribute known time. `error` overrides overlapping older support as unknown; uncovered gaps are unknown. Overlapping sessions never double-count time: the most recently observed supported outcome is used. No observation means unknown, not downtime. No historical rows or assumed monitoring periods are created. Retention can remove old observations, so calculations describe retained evidence only. See [availability methodology and SQLite details](../docs/DATABASE_SCHEMA.md#availability-calculation).
 
 If script activation is restricted by local PowerShell policy, use the interpreter directly:
 

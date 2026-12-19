@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Code2, Database, Download, History, Radar, Server } from 'lucide-react';
 import { ScanStatusBadge } from '../components/StatusBadge';
 import { DataTableContainer, EmptyState, ErrorState, LoadingState, MetricCard, PageHeader, SearchInput } from '../components/ui';
@@ -6,6 +6,7 @@ import { scannerApi, type BackendHostResult, type ScanHistoryItem } from '../api
 import { useNoc } from '../context/NocContext';
 import type { ScanRecord, ScanStatus, ScanType } from '../types/noc';
 import { downloadTextFile, toCsv } from '../utils/export';
+import { resolveVisibleScanId } from './scanHistorySelection.mjs';
 
 function asRecord(item: ScanHistoryItem): ScanRecord {
   const start = new Date(item.start_time ?? item.created_at);
@@ -33,21 +34,30 @@ export function ScanHistoryPage() {
   const [filterDate, setFilterDate] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [results, setResults] = useState<BackendHostResult[]>([]);
+  const [resultsScanId, setResultsScanId] = useState('');
+  const [resultsRequestScanId, setResultsRequestScanId] = useState('');
   const [resultsLoading, setResultsLoading] = useState(false);
   const [resultsError, setResultsError] = useState('');
   const [resultsReload, setResultsReload] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const loadSequence = useRef(0);
 
   const load = async () => {
+    const sequence = ++loadSequence.current;
     setLoading(true); setError('');
     try {
       const response = await scannerApi.listScans({ search: search.trim() || undefined, status: statusFilter === 'All' ? undefined : statusFilter.toLowerCase(), limit: 100, offset: 0 });
+      if (sequence !== loadSequence.current) return;
       setItems(response.items); setTotal(response.total);
-      setSelectedId((current) => response.items.some((item) => item.scan_id === current) ? current : response.items[0]?.scan_id ?? '');
+      setSelectedId((current) => resolveVisibleScanId(response.items.map((item) => item.scan_id), current));
     } catch (cause) {
+      if (sequence !== loadSequence.current) return;
+      setItems([]); setTotal(0); setSelectedId('');
       setError(cause instanceof Error ? cause.message : 'Unable to load scan history.');
-    } finally { setLoading(false); }
+    } finally {
+      if (sequence === loadSequence.current) setLoading(false);
+    }
   };
 
   useEffect(() => { void load(); }, [search, statusFilter]);
@@ -57,32 +67,41 @@ export function ScanHistoryPage() {
     const dateMatches = !filterDate || (source?.start_time ?? source?.created_at ?? '').slice(0, 10) === filterDate;
     return typeMatches && dateMatches;
   }), [items, typeFilter, filterDate]);
-  const selected = records.find((record) => record.fullId === selectedId) ?? records[0];
+  const activeSelectedId = resolveVisibleScanId(records.map((record) => record.fullId), selectedId);
+  const selected = records.find((record) => record.fullId === activeSelectedId);
 
   useEffect(() => {
-    if (!selectedId) { setResults([]); setResultsError(''); return; }
+    if (!activeSelectedId) { setResults([]); setResultsScanId(''); setResultsRequestScanId(''); setResultsError(''); setResultsLoading(false); return; }
     let current = true;
-    setResults([]); setResultsLoading(true); setResultsError('');
-    scannerApi.getResults(selectedId).then((response) => { if (current) setResults(response.results); })
+    setResults([]); setResultsScanId(''); setResultsRequestScanId(activeSelectedId); setResultsLoading(true); setResultsError('');
+    scannerApi.getResults(activeSelectedId).then((response) => {
+      if (!current) return;
+      if (response.scan_id !== activeSelectedId) throw new Error('The backend returned results for a different scan.');
+      setResults(response.results); setResultsScanId(activeSelectedId);
+    })
       .catch((cause) => { if (current) { setResults([]); setResultsError(cause instanceof Error ? cause.message : 'Unable to load scan results.'); } })
       .finally(() => { if (current) setResultsLoading(false); });
     return () => { current = false; };
-  }, [selectedId, resultsReload]);
+  }, [activeSelectedId, resultsReload]);
+
+  const displayedResults = resultsScanId === activeSelectedId ? results : [];
+  const displayedResultsError = resultsRequestScanId === activeSelectedId ? resultsError : '';
+  const displayedResultsLoading = resultsRequestScanId === activeSelectedId && resultsLoading;
 
   const completed = items.filter((item) => item.status === 'completed').length;
   const failed = items.filter((item) => item.status === 'failed' || item.status === 'partial').length;
-  const uniqueResponders = new Set(items.flatMap((item) => item.scan_id === selectedId ? results.filter((result) => result.outcome === 'response').map((result) => result.ip_address) : [])).size;
-  const selectedRecord = selected ? { ...selected, sampleHosts: results.map((result) => ({ ip: result.ip_address, hostname: result.outcome === 'response' ? 'ICMP response' : result.outcome === 'error' ? `Probe error${result.error ? `: ${result.error}` : ''}` : 'No ICMP response', latency: result.response_time_ms === null ? '—' : `${result.response_time_ms} ms` })) } : undefined;
+  const uniqueResponders = new Set(displayedResults.filter((result) => result.outcome === 'response').map((result) => result.ip_address)).size;
+  const selectedRecord = selected ? { ...selected, sampleHosts: displayedResults.map((result) => ({ ip: result.ip_address, hostname: result.outcome === 'response' ? 'ICMP response' : result.outcome === 'error' ? `Probe error${result.error ? `: ${result.error}` : ''}` : 'No ICMP response', latency: result.response_time_ms === null ? '—' : `${result.response_time_ms} ms` })) } : undefined;
 
   const exportCsv = () => {
     if (!selectedRecord) return;
-    const rows = results.length ? results.map((r) => [selectedRecord.fullId, selectedRecord.target, selectedRecord.status, r.ip_address, r.outcome, r.response_time_ms ?? '', r.error ?? '']) : [[selectedRecord.fullId, selectedRecord.target, selectedRecord.status, '', '', '', '']];
+    const rows = displayedResults.length ? displayedResults.map((r) => [selectedRecord.fullId, selectedRecord.target, selectedRecord.status, r.ip_address, r.outcome, r.response_time_ms ?? '', r.error ?? '']) : [[selectedRecord.fullId, selectedRecord.target, selectedRecord.status, '', '', '', '']];
     downloadTextFile(`${selectedRecord.fullId}.csv`, toCsv(['Scan ID', 'Target', 'Status', 'IP', 'Outcome', 'Response time ms', 'Error'], rows), 'text/csv;charset=utf-8');
     showToast({ tone: 'success', title: 'CSV Exported', message: `${selectedRecord.fullId}.csv downloaded.` });
   };
   const exportJson = () => {
     if (!selectedRecord) return;
-    downloadTextFile(`${selectedRecord.fullId}.json`, JSON.stringify({ ...selectedRecord, results }, null, 2), 'application/json');
+    downloadTextFile(`${selectedRecord.fullId}.json`, JSON.stringify({ ...selectedRecord, results: displayedResults }, null, 2), 'application/json');
     showToast({ tone: 'success', title: 'JSON Exported', message: `${selectedRecord.fullId}.json downloaded.` });
   };
 
@@ -111,9 +130,9 @@ export function ScanHistoryPage() {
       {selectedRecord && <aside aria-label="Selected scan details" className="xl:col-span-4 noc-card p-5 flex flex-col gap-4">
         <header className="flex items-start justify-between gap-3"><div><h3 className="font-mono text-sm">{selectedRecord.fullId}</h3><p className="font-mono text-[12px] text-noc-accent">{selectedRecord.target} ({selectedRecord.type})</p></div><ScanStatusBadge status={selectedRecord.status} /></header>
         <dl className="grid grid-cols-2 gap-2.5"><div className="noc-surface px-3 py-2"><dt className="text-[11px]">Started</dt><dd className="font-mono text-[12px]">{selectedRecord.startTime}</dd></div><div className="noc-surface px-3 py-2"><dt className="text-[11px]">Finished</dt><dd className="font-mono text-[12px]">{selectedRecord.completedTime}</dd></div><div className="noc-surface px-3 py-2"><dt className="text-[11px]">Processed</dt><dd className="font-mono text-[12px]">{selectedRecord.scannedCount}/{selectedRecord.totalTargets}</dd></div><div className="noc-surface px-3 py-2"><dt className="text-[11px]">Responding</dt><dd className="font-mono text-[12px]">{selectedRecord.foundCount}</dd></div><div className="noc-surface px-3 py-2 col-span-2"><dt className="text-[11px]">Configuration</dt><dd className="font-mono text-[12px]">{selectedRecord.configSummary}</dd></div><div className="noc-surface px-3 py-2 col-span-2"><dt className="text-[11px]">Error</dt><dd className="text-[12px]">{selectedRecord.errors}</dd></div></dl>
-        <div><h4 className="text-[12px] font-medium mb-2">Persisted Probe Results</h4>{resultsLoading ? <p className="text-[12px] text-noc-text-muted">Loading probe results…</p> : resultsError ? <div className="text-[12px] text-noc-critical">{resultsError} <button type="button" onClick={() => setResultsReload((value) => value + 1)} className="underline">Retry</button></div> : results.length === 0 ? <p className="text-[12px] text-noc-text-muted">No probe results recorded.</p> : <div className="max-h-60 overflow-auto divide-y rounded border border-noc-border">{selectedRecord.sampleHosts.map((host) => <div key={host.ip} className="px-3 py-2 flex justify-between gap-2 text-[12px]"><span className="font-mono truncate">{host.ip} · {host.hostname}</span><span className="font-mono shrink-0">{host.latency}</span></div>)}</div>}</div>
+        <div><h4 className="text-[12px] font-medium mb-2">Persisted Probe Results</h4>{displayedResultsLoading ? <p className="text-[12px] text-noc-text-muted">Loading probe results…</p> : displayedResultsError ? <div className="text-[12px] text-noc-critical">{displayedResultsError} <button type="button" onClick={() => setResultsReload((value) => value + 1)} className="underline">Retry</button></div> : displayedResults.length === 0 ? <p className="text-[12px] text-noc-text-muted">No probe results recorded.</p> : <div className="max-h-60 overflow-auto divide-y rounded border border-noc-border">{selectedRecord.sampleHosts.map((host) => <div key={host.ip} className="px-3 py-2 flex justify-between gap-2 text-[12px]"><span className="font-mono truncate">{host.ip} · {host.hostname}</span><span className="font-mono shrink-0">{host.latency}</span></div>)}</div>}</div>
         <button type="button" onClick={() => launchScanForTarget(selectedRecord.target)} className="h-9 rounded bg-noc-accent text-white inline-flex items-center justify-center gap-2"><Radar className="w-4 h-4" />Re-Run Target in Scanner</button>
-        <div className="flex gap-2"><button type="button" disabled={resultsLoading || Boolean(resultsError)} onClick={exportCsv} className="flex-1 h-9 rounded border border-noc-border inline-flex items-center justify-center gap-2 disabled:opacity-50"><Download className="w-4 h-4" />CSV</button><button type="button" disabled={resultsLoading || Boolean(resultsError)} onClick={exportJson} className="flex-1 h-9 rounded border border-noc-border inline-flex items-center justify-center gap-2 disabled:opacity-50"><Code2 className="w-4 h-4" />JSON</button></div>
+        <div className="flex gap-2"><button type="button" disabled={displayedResultsLoading || Boolean(displayedResultsError)} onClick={exportCsv} className="flex-1 h-9 rounded border border-noc-border inline-flex items-center justify-center gap-2 disabled:opacity-50"><Download className="w-4 h-4" />CSV</button><button type="button" disabled={displayedResultsLoading || Boolean(displayedResultsError)} onClick={exportJson} className="flex-1 h-9 rounded border border-noc-border inline-flex items-center justify-center gap-2 disabled:opacity-50"><Code2 className="w-4 h-4" />JSON</button></div>
       </aside>}
     </div>
   </div>;

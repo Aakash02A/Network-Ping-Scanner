@@ -122,6 +122,23 @@ export interface MonitoringObservation {
   outcome:'response'|'no_response'|'error'; response_time_ms:number|null; error_code:string|null; observed_at:string;
 }
 export interface MonitoringObservationList { items:MonitoringObservation[]; total:number; limit:number; offset:number }
+export interface MonitoringStatusResponse {
+  sessions: MonitoringSession[];
+  active_sessions: MonitoringSession[];
+  configured_targets: Array<MonitoringTarget & { last_successful_response: string | null }>;
+  latest_observations: MonitoringObservation[];
+}
+export interface AvailabilitySummary {
+  device_id: string; period: string; start_time: string; end_time: string;
+  uptime_seconds: number; confirmed_non_response_seconds: number; unknown_seconds: number;
+  availability_percentage: number | null; coverage_percentage: number;
+}
+export interface AvailabilityBucket {
+  start_time: string; end_time: string; uptime_seconds: number;
+  confirmed_non_response_seconds: number; unknown_seconds: number;
+  availability_percentage: number | null; coverage_percentage: number;
+}
+export interface AvailabilityHistory extends AvailabilitySummary { bucket_seconds: number; items: AvailabilityBucket[] }
 
 function queryString(params: Record<string, string | number | undefined>): string {
   const query = new URLSearchParams();
@@ -165,4 +182,11 @@ export const scannerApi = {
   setMonitoringTarget: (id:string,targetId:string,enabled:boolean) => request<{items:MonitoringTarget[]}>(`/monitoring/sessions/${encodeURIComponent(id)}/targets/${encodeURIComponent(targetId)}`,{method:'PATCH',body:JSON.stringify({enabled})}),
   deleteMonitoringTarget: (id:string,targetId:string) => request<void>(`/monitoring/sessions/${encodeURIComponent(id)}/targets/${encodeURIComponent(targetId)}`,{method:'DELETE'}),
   monitoringObservations: (id:string,limit=50) => request<MonitoringObservationList>(`/monitoring/sessions/${encodeURIComponent(id)}/observations?limit=${limit}`),
+  monitoringStatus: () => request<MonitoringStatusResponse>('/monitoring/status'),
+  deviceAvailability: (deviceId: string, period: '24h' | '7d' | '30d' | 'custom', range?: { start_time: string; end_time: string }) =>
+    request<AvailabilitySummary>(`/monitoring/devices/${encodeURIComponent(deviceId)}/availability${queryString({ period, ...(period === 'custom' ? range : {}) })}`),
+  deviceAvailabilityHistory: (deviceId: string, period: '24h' | '7d' | '30d' | 'custom', range?: { start_time: string; end_time: string }) =>
+    request<AvailabilityHistory>(`/monitoring/devices/${encodeURIComponent(deviceId)}/availability/history${queryString({ period, ...(period === 'custom' ? range : {}) })}`),
+  deviceMonitoringObservations: (deviceId: string, params: { start_time: string; end_time: string; limit?: number; offset?: number }) =>
+    request<MonitoringObservationList>(`/monitoring/devices/${encodeURIComponent(deviceId)}/observations${queryString(params)}`),
 };

@@ -2,12 +2,59 @@ from datetime import datetime
 from typing import Literal
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from app.schemas.monitoring import *
+from datetime import timedelta, timezone
+from app.services.availability import calculate as calculate_availability, parse_time
 
 router=APIRouter(prefix='/monitoring',tags=['monitoring'])
 def svc(request): return request.app.state.monitoring_service
 def repo(request): return svc(request).repository
 def missing(): return HTTPException(404,detail={'code':'session_not_found','message':'Monitoring session was not found'})
 def error(code,msg,status_code=409): return HTTPException(status_code,detail={'code':code,'message':msg})
+
+def availability_window(period, start_time, end_time):
+    now=datetime.now(timezone.utc)
+    presets={'24h':timedelta(hours=24),'7d':timedelta(days=7),'30d':timedelta(days=30)}
+    if period not in (*presets, 'custom'):
+        raise error('invalid_availability_period',"period must be 24h, 7d, 30d, or custom",422)
+    if period == 'custom':
+        if not start_time or not end_time:
+            raise error('invalid_time_range','custom period requires start_time and end_time',422)
+        try: start,end=parse_time(start_time),parse_time(end_time)
+        except (ValueError, TypeError): raise error('invalid_time_range','Times must be ISO-8601',422)
+    else:
+        if start_time or end_time:
+            raise error('invalid_time_range','start_time and end_time require period=custom',422)
+        end=now; start=end-presets[period]
+    if end <= start: raise error('invalid_time_range','end_time must be later than start_time',422)
+    if (end-start).total_seconds()>366*86400:
+        raise error('invalid_time_range','Availability ranges are limited to 366 days',422)
+    return start,end
+
+def device_availability(request, did, period, start_time, end_time):
+    start,end=availability_window(period,start_time,end_time)
+    # Sessions are bounded to a 3600 second maximum interval; fetch one preceding
+    # interval so an observation just before the range can cover its opening edge.
+    rows=repo(request).availability_observations(did,(start-timedelta(hours=1)).isoformat(),end.isoformat())
+    if rows is None: raise HTTPException(404,detail={'code':'device_not_found','message':'Device was not found'})
+    result=calculate_availability(rows,start,end)
+    return {'device_id':did,'period':period,'start_time':start.isoformat(),'end_time':end.isoformat(),**result}
+
+@router.get('/devices/{did}/availability')
+async def device_availability_summary(did:str,request:Request,period:Literal['24h','7d','30d','custom']='24h',start_time:str|None=None,end_time:str|None=None):
+    return device_availability(request,did,period,start_time,end_time)
+
+@router.get('/devices/{did}/availability/history')
+async def device_availability_history(did:str,request:Request,period:Literal['24h','7d','30d','custom']='24h',start_time:str|None=None,end_time:str|None=None):
+    summary=device_availability(request,did,period,start_time,end_time)
+    start,end=parse_time(summary['start_time']),parse_time(summary['end_time'])
+    bucket=timedelta(hours=1 if period=='24h' else 6 if period=='7d' else 24)
+    rows=repo(request).availability_observations(did,(start-timedelta(hours=1)).isoformat(),end.isoformat())
+    points=[]; cursor=start
+    while cursor<end:
+        nxt=min(end,cursor+bucket)
+        points.append({'start_time':cursor.isoformat(),'end_time':nxt.isoformat(),**calculate_availability(rows,cursor,nxt)})
+        cursor=nxt
+    return {**summary,'bucket_seconds':int(bucket.total_seconds()),'items':points}
 
 @router.get('/sessions',response_model=SessionList)
 async def list_sessions(request:Request): return {'items':repo(request).list_sessions()}

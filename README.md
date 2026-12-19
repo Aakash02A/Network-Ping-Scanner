@@ -31,8 +31,8 @@ Docker Compose will orchestrate only the frontend and Python scanner/backend con
 
 ## Requirements and limitations
 
-- **Implemented in source:** local bounded IPv4 ICMP scans; SQLite scan history and device/network inventory; backend-managed monitoring sessions and timestamped observations; Scanner, Scan History, Devices, Networks, and Live Monitor API integration.
-- **Planned:** alerts, availability/analytics aggregation, reports, remaining frontend API integrations, and local deployment. Monitoring sessions stop at backend process shutdown; running sessions interrupted by an unclean restart are marked failed and their observations remain persisted.
+- **Implemented in source:** local bounded IPv4 ICMP scans; SQLite scan history and device/network inventory; backend-managed monitoring sessions and timestamped observations; availability summaries and historical buckets from persisted monitoring observations; Scanner, Scan History, Devices, Networks, and Live Monitor API integration.
+- **Planned:** alerts, reports, remaining frontend API integrations, and local deployment. Monitoring sessions stop at backend process shutdown; running sessions interrupted by an unclean restart are marked failed and their observations remain persisted.
 - **Implemented:** frontend page layouts and prototype interactions backed by sample/local UI state only.
 - **Future consideration:** persistence for settings and other product modules; optional Vercel frontend demo.
 - No mandatory login, registration, accounts, or cloud database.

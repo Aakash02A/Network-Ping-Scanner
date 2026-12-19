@@ -1,3 +1,5 @@
+import asyncio
+import sqlite3
 import time
 from datetime import datetime, timezone
 
@@ -7,7 +9,9 @@ from app.core.config import Settings
 from app.main import create_app
 from app.models.scan import ProbeOutcome, ProbeResult
 from app.repositories.scan_repository import ScanRepository
+from app.repositories.monitoring_repository import MonitoringRepository
 from app.services.scan_service import ScanService
+from app.services.monitoring_service import MonitoringService
 
 
 class Probe:
@@ -210,3 +214,42 @@ def test_monitoring_restart_recovery_preserves_existing_observation(tmp_path):
             after['error_code'],after['observed_at'],
         )
         assert preserved==persisted_before
+
+
+def test_removing_target_during_probe_does_not_fail_monitoring_session(tmp_path):
+    class BlockingProbe:
+        def __init__(self):
+            self.started=asyncio.Event()
+            self.release=asyncio.Event()
+
+        async def probe(self, ip, timeout_ms):
+            self.started.set()
+            await self.release.wait()
+            return ProbeResult(ip,ProbeOutcome.RESPONSE,1.5,datetime.now(timezone.utc))
+
+    async def scenario():
+        path=tmp_path/'target-removed-in-flight.sqlite3'
+        with sqlite3.connect(path) as db:
+            db.execute('CREATE TABLE devices(device_id TEXT PRIMARY KEY,ip_address TEXT NOT NULL)')
+            db.execute('INSERT INTO devices VALUES(?,?)',('device-1','127.0.0.1'))
+        repository=MonitoringRepository(path)
+        repository.initialize()
+        session=repository.create_session('remove in flight',5,1000,1)
+        repository.add_targets(session['session_id'],['device-1'])
+        target=repository.targets(session['session_id'])[0]
+        probe=BlockingProbe()
+        service=MonitoringService(repository,probe,Settings())
+
+        service.start(session['session_id'])
+        await asyncio.wait_for(probe.started.wait(),timeout=1)
+        assert repository.delete_target(session['session_id'],target['target_id'])
+        probe.release.set()
+        await asyncio.sleep(0.05)
+
+        assert repository.get_session(session['session_id'])['status']=='running'
+        observations,total=repository.observations(session_id=session['session_id'])
+        assert total==0
+        assert observations==[]
+        await service.stop(session['session_id'])
+
+    asyncio.run(scenario())

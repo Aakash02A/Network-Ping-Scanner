@@ -62,4 +62,12 @@ Indexes support session/time, device/time, and outcome/time filters. Retention (
 
 Scan metadata and each probe result are committed through SQLite transactions. Inventory processing for a terminal scan is one transaction and uses unique keys/upserts so repeated processing does not duplicate devices, associations, or observations. Device metadata changes, network profile mutations, and association rebuilding use transactions. Device deletion removes only inventory/observation/association rows; original scan rows/results are not deleted by that API. Network deletion removes its profile and association rows, not devices or scan history.
 
+## Availability calculation
+
+**Status: implemented in source** in `app/services/availability.py` and the monitoring API. Availability endpoints read retained monitoring observations; they do not persist derived values.
+
+Each observation supports at most one configured session interval beginning at `observed_at`. The interval is shortened by the next observation for the same target in the same session and clipped to the requested range. `response` contributes uptime; `no_response` contributes confirmed non-response duration; `error` makes its supported portion unknown. Uncovered gaps and range portions before the first or after the last supported interval are unknown. With concurrent sessions, overlapping intervals are counted once using the most recently observed supported outcome. Availability percentage is uptime divided by uptime plus confirmed non-response; unknown time is excluded, and a range with no known time returns a null percentage. Coverage percentage is known duration divided by requested duration.
+
+Presets are rolling 24 hours, 7 days, and 30 days ending at request time. Custom ranges require ISO-8601 start and end and are limited to 366 days. Historical buckets are clipped to the range: hourly for 24h, six-hourly for 7d, daily for 30d and custom ranges. A bucket's metrics use the same interval rules. Retention limits the evidence available, and no observation is inferred for absent rows or for periods before monitoring began.
+
 The schema does not implement age-based retention, backup/restore, or an end-user data purge workflow. Container volume wiring is also not implemented; deployments must provide a writable persistent path.
