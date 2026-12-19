@@ -1,766 +1,203 @@
-import { useMemo, useState } from 'react';
-import {
-  Activity,
-  ArrowRight,
-  BellRing,
-  CheckCircle2,
-  Cpu,
-  Database,
-  Gauge,
-  Network,
-  Radar,
-  RefreshCw,
-  Server,
-  ShieldCheck,
-  WifiOff,
-} from 'lucide-react';
-import {
-  AlertSeverityBadge,
-  BackendStatusIndicator,
-  DeviceStatusBadge,
-  SampleDataBadge,
-  ScanStatusBadge,
-} from '../components/StatusBadge';
-import { ChartCard, DataTableContainer, MetricCard, PageHeader } from '../components/ui';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, ArrowRight, BellRing, CheckCircle2, Cpu, Gauge, Network, Radar, RefreshCw, Server, ShieldCheck, WifiOff } from 'lucide-react';
+import { BackendStatusIndicator } from '../components/StatusBadge';
+import { ChartCard, DataTableContainer, EmptyState, ErrorState, LoadingState, MetricCard, PageHeader } from '../components/ui';
+import { API_BASE_URL, scannerApi, type BackendScanStatus, type DeviceObservedStatus } from '../api/client';
 import { useNoc } from '../context/NocContext';
+import { loadDashboardData, type DashboardData, type DashboardTrendPoint } from './dashboardData.mjs';
 
 type TrendRange = '2h' | '12h' | '24h';
 type TrendMetric = 'latency' | 'hosts';
 
-const TREND_SERIES: Record<
-  TrendRange,
-  Array<{ label: string; latencyMs: number; hosts: number }>
-> = {
-  '2h': [
-    { label: '14:20', latencyMs: 11.4, hosts: 132 },
-    { label: '14:40', latencyMs: 12.1, hosts: 133 },
-    { label: '15:00', latencyMs: 14.8, hosts: 134 },
-    { label: '15:20', latencyMs: 13.5, hosts: 134 },
-    { label: '15:40', latencyMs: 18.2, hosts: 131 },
-    { label: '16:00', latencyMs: 12.9, hosts: 134 },
-    { label: 'Now', latencyMs: 11.8, hosts: 134 },
-  ],
-  '12h': [
-    { label: '06:00', latencyMs: 9.8, hosts: 126 },
-    { label: '08:00', latencyMs: 11.2, hosts: 130 },
-    { label: '10:00', latencyMs: 13.6, hosts: 134 },
-    { label: '12:00', latencyMs: 16.4, hosts: 135 },
-    { label: '14:00', latencyMs: 14.2, hosts: 134 },
-    { label: '15:30', latencyMs: 15.1, hosts: 132 },
-    { label: 'Now', latencyMs: 12.4, hosts: 134 },
-  ],
-  '24h': [
-    { label: '00:00', latencyMs: 10.1, hosts: 128 },
-    { label: '04:00', latencyMs: 9.6, hosts: 128 },
-    { label: '08:00', latencyMs: 12.9, hosts: 131 },
-    { label: '12:00', latencyMs: 15.8, hosts: 135 },
-    { label: '16:00', latencyMs: 14.3, hosts: 134 },
-    { label: '20:00', latencyMs: 12.2, hosts: 133 },
-    { label: 'Now', latencyMs: 11.8, hosts: 134 },
-  ],
-};
+function MetricStatus({ label, tone }: { label: string; tone: 'success' | 'warning' | 'critical' | 'muted' }) {
+  const colors = {
+    success: 'text-noc-success bg-[color:var(--noc-success-soft)] border-noc-success/20',
+    warning: 'text-noc-warning bg-[color:var(--noc-warning-soft)] border-noc-warning/20',
+    critical: 'text-noc-critical bg-[color:var(--noc-critical-soft)] border-noc-critical/20',
+    muted: 'text-noc-text-secondary bg-noc-surface border-noc-border',
+  }[tone];
+  return <span className={`inline-flex items-center px-2.5 py-1 rounded-[6px] border text-[11.5px] font-medium whitespace-nowrap ${colors}`}>{label}</span>;
+}
+
+function deviceStatus(status: DeviceObservedStatus) {
+  if (status === 'response') return { label: 'Responding', tone: 'success' as const };
+  if (status === 'no_response') return { label: 'No Response', tone: 'critical' as const };
+  return { label: 'Probe Error', tone: 'warning' as const };
+}
+
+function scanStatus(status: BackendScanStatus) {
+  const label = status.replaceAll('_', ' ');
+  const tone = status === 'completed' ? 'success' : status === 'partial' ? 'warning' : status === 'failed' ? 'critical' : 'muted';
+  return <MetricStatus label={label} tone={tone} />;
+}
+
+function timestamp(value: string | null | undefined) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
+}
+
+function scanDuration(start: string | null, end: string | null) {
+  if (!start || !end) return '—';
+  const seconds = Math.max(0, Math.round((Date.parse(end) - Date.parse(start)) / 1000));
+  if (!Number.isFinite(seconds)) return '—';
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+function chartGeometry(series: DashboardTrendPoint[], metric: TrendMetric) {
+  const values = series.map((point) => metric === 'latency' ? point.latencyMs : point.hosts);
+  const present = values.filter((value): value is number => value !== null);
+  const topY = 18;
+  const bottomY = 166;
+  if (!present.length) return { points: [], paths: [], min: '—', avg: '—', peak: '—', minVal: 0, maxVal: 0, topY, bottomY };
+  const minVal = metric === 'latency' ? 0 : 0;
+  const maxVal = Math.max(metric === 'latency' ? 1 : 1, Math.ceil(Math.max(...present) * 1.15));
+  const span = Math.max(1, maxVal - minVal);
+  const points = series.flatMap((point, index) => {
+    const value = values[index];
+    if (value === null) return [];
+    const x = 48 + index * (572 / Math.max(1, series.length - 1));
+    const y = bottomY - ((value - minVal) / span) * (bottomY - topY);
+    return [{ ...point, value, x: Math.round(x), y: Math.round(y), index }];
+  });
+  const runs: typeof points[] = [];
+  for (const point of points) {
+    const last = runs[runs.length - 1];
+    if (last && last[last.length - 1].index === point.index - 1) last.push(point);
+    else runs.push([point]);
+  }
+  const paths = runs.map((run) => run.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' '));
+  const decimals = metric === 'latency' ? 1 : 0;
+  return {
+    points, paths, min: Math.min(...present).toFixed(decimals),
+    avg: (present.reduce((sum, value) => sum + value, 0) / present.length).toFixed(decimals),
+    peak: Math.max(...present).toFixed(decimals), minVal, maxVal, topY, bottomY,
+  };
+}
 
 export function DashboardPage() {
-  const {
-    devices,
-    networks,
-    scanHistory,
-    alerts,
-    acknowledgeAlert,
-    backendStatus,
-    cycleBackendStatus,
-    settings,
-    navigate,
-    setSelectedDeviceIp,
-    showToast,
-  } = useNoc();
-
+  const { settings, navigate, setSelectedDeviceIp, backendStatus, setBackendStatus } = useNoc();
   const [trendRange, setTrendRange] = useState<TrendRange>('24h');
   const [trendMetric, setTrendMetric] = useState<TrendMetric>('latency');
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string>();
+  const requestSequence = useRef(0);
 
-  const totalDiscovered = useMemo(() => {
-    const sum = networks.reduce((acc, n) => acc + n.discovered, 0);
-    return sum > 0 ? sum : 142;
-  }, [networks]);
+  const load = useCallback(async () => {
+    const sequence = ++requestSequence.current;
+    setLoading(true);
+    setError(undefined);
+    setData(null);
+    setBackendStatus('connecting');
+    try {
+      const result = await loadDashboardData(scannerApi, trendRange);
+      if (sequence !== requestSequence.current) return;
+      setData(result);
+      setBackendStatus('connected');
+    } catch (err) {
+      if (sequence !== requestSequence.current) return;
+      setData(null);
+      setBackendStatus('error');
+      setError(err instanceof Error ? err.message : 'Dashboard data could not be loaded.');
+    } finally {
+      if (sequence === requestSequence.current) setLoading(false);
+    }
+  }, [trendRange]);
 
-  const noResponseSampleRatio = useMemo(() => {
-    const noResp = devices.filter((d) => d.status === 'no-response').length;
-    return devices.length > 0 ? noResp / devices.length : 0.056;
-  }, [devices]);
+  useEffect(() => {
+    void load();
+    return () => { requestSequence.current += 1; };
+  }, [load]);
 
-  const noResponseCount =
-    totalDiscovered === 142 ? 8 : Math.round(totalDiscovered * noResponseSampleRatio);
-  const respondingCount = Math.max(0, totalDiscovered - noResponseCount);
-  const availabilityPct =
-    totalDiscovered > 0 ? ((respondingCount / totalDiscovered) * 100).toFixed(1) : '100.0';
-
+  const devices = data?.inventory.items ?? [];
+  const deviceCounts = data?.inventory.counts;
+  const totalDiscovered = data?.inventory.total;
   const avgLatency = useMemo(() => {
-    const valid = devices.filter((d) => d.latencyMs !== null);
-    if (valid.length === 0) return '0.0';
-    const mean = valid.reduce((sum, d) => sum + (d.latencyMs ?? 0), 0) / valid.length;
-    return mean.toFixed(1);
+    const valid = devices.filter((device) => device.observed_status === 'response' && device.last_response_time_ms !== null);
+    return valid.length ? (valid.reduce((sum, device) => sum + (device.last_response_time_ms ?? 0), 0) / valid.length).toFixed(1) : null;
   }, [devices]);
-
-  const series = TREND_SERIES[trendRange];
-
-  const chartGeometry = useMemo(() => {
-    const values = series.map((pt) => (trendMetric === 'latency' ? pt.latencyMs : pt.hosts));
-    const minVal = trendMetric === 'latency' ? 0 : Math.max(100, Math.min(...values) - 8);
-    const maxVal =
-      trendMetric === 'latency'
-        ? Math.max(24, Math.ceil(Math.max(...values) / 5) * 5)
-        : Math.max(...values) + 4;
-    const span = Math.max(1, maxVal - minVal);
-
-    const startX = 48;
-    const endX = 620;
-    const topY = 18;
-    const bottomY = 166;
-    const plotHeight = bottomY - topY;
-    const step = series.length > 1 ? (endX - startX) / (series.length - 1) : 0;
-
-    const points = series.map((pt, idx) => {
-      const val = trendMetric === 'latency' ? pt.latencyMs : pt.hosts;
-      const x = Math.round(startX + idx * step);
-      const y = Math.round(bottomY - ((val - minVal) / span) * plotHeight);
-      return { ...pt, value: val, x, y };
-    });
-
-    const linePath = points.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
-    const areaPath =
-      points.length > 0
-        ? `${linePath} L ${points[points.length - 1].x} ${bottomY} L ${points[0].x} ${bottomY} Z`
-        : '';
-
-    const avg = (values.reduce((s, v) => s + v, 0) / values.length).toFixed(
-      trendMetric === 'latency' ? 1 : 0
-    );
-    const min = Math.min(...values).toFixed(trendMetric === 'latency' ? 1 : 0);
-    const peak = Math.max(...values).toFixed(trendMetric === 'latency' ? 1 : 0);
-
-    return { points, linePath, areaPath, minVal, maxVal, bottomY, topY, avg, min, peak };
-  }, [series, trendMetric]);
-
-  const activeAlerts = useMemo(
-    () => alerts.filter((a) => a.status !== 'Resolved').slice(0, 4),
-    [alerts]
-  );
-
-  const recentScans = useMemo(() => scanHistory.slice(0, 5), [scanHistory]);
-  const keyDevices = useMemo(() => devices.slice(0, 5), [devices]);
+  const recentScans = data?.scans ?? [];
+  const keyDevices = devices.slice(0, 5);
+  const series = data?.trends ?? [];
+  const geometry = useMemo(() => chartGeometry(series, trendMetric), [series, trendMetric]);
+  const availability = data?.availability.percentage ?? null;
+  const availabilityLabel = availability === null ? 'Insufficient data' : `${availability.toFixed(2)}%`;
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Operations Overview"
         subtitle="Fleet-wide ICMP reachability, round-trip latency telemetry, and recent discovery activity"
-        badge={<SampleDataBadge />}
-        actions={
-          <>
-            <button
-              type="button"
-              onClick={() => navigate('live-monitor')}
-              className="h-9 px-3.5 rounded-[8px] border border-noc-border bg-noc-surface text-noc-text text-[13px] font-medium inline-flex items-center gap-2 hover:bg-noc-surface-hover transition-colors"
-            >
-              <Activity className="w-4 h-4 text-noc-success" strokeWidth={1.9} />
-              <span>Live Monitor</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('scanner')}
-              className="h-9 px-4 rounded-[8px] bg-noc-accent hover:bg-noc-accent-hover text-white text-[13px] font-medium inline-flex items-center gap-2 transition-colors"
-            >
-              <Radar className="w-4 h-4" strokeWidth={1.9} />
-              <span>New Subnet Scan</span>
-            </button>
-          </>
-        }
+        actions={<>
+          <button type="button" onClick={() => navigate('live-monitor')} className="h-9 px-3.5 rounded-[8px] border border-noc-border bg-noc-surface text-noc-text text-[13px] font-medium inline-flex items-center gap-2 hover:bg-noc-surface-hover transition-colors"><Activity className="w-4 h-4 text-noc-success" strokeWidth={1.9} /><span>Live Monitor</span></button>
+          <button type="button" onClick={() => navigate('scanner')} className="h-9 px-4 rounded-[8px] bg-noc-accent hover:bg-noc-accent-hover text-white text-[13px] font-medium inline-flex items-center gap-2 transition-colors"><Radar className="w-4 h-4" strokeWidth={1.9} /><span>New Subnet Scan</span></button>
+        </>}
       />
 
-      {/* 5 Enterprise KPI Cards */}
-      <section
-        aria-label="Key network metrics"
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4"
-      >
-        <MetricCard
-          label="Total Discovered"
-          value={totalDiscovered}
-          supporting={`Across ${networks.length} saved subnets`}
-          icon={<Server className="w-4 h-4" strokeWidth={1.9} />}
-          tone="accent"
-          onClick={() => navigate('devices')}
-        />
-        <MetricCard
-          label="Responding Devices"
-          value={respondingCount}
-          supporting="Active ICMP echo reply"
-          icon={<CheckCircle2 className="w-4 h-4" strokeWidth={1.9} />}
-          tone="success"
-          trend={{ label: 'Healthy', positive: true }}
-          onClick={() => navigate('devices')}
-        />
-        <MetricCard
-          label="No Ping Response"
-          value={noResponseCount}
-          supporting="Unreachable hosts"
-          icon={<WifiOff className="w-4 h-4" strokeWidth={1.9} />}
-          tone="critical"
-          trend={{ label: `${activeAlerts.length} alerts`, positive: false }}
-          onClick={() => navigate('alerts')}
-        />
-        <MetricCard
-          label="Average Latency"
-          value={avgLatency}
-          unit="ms"
-          supporting="Mean RTT across responders"
-          icon={<Gauge className="w-4 h-4" strokeWidth={1.9} />}
-          tone="info"
-          onClick={() => navigate('analytics')}
-        />
-        <MetricCard
-          label="Network Availability"
-          value={`${availabilityPct}%`}
-          supporting="Fleet online SLA ratio"
-          icon={<ShieldCheck className="w-4 h-4" strokeWidth={1.9} />}
-          tone="success"
-          onClick={() => navigate('availability')}
-        />
-      </section>
+      {error && <ErrorState title="Dashboard data unavailable" description={error} action={<button type="button" onClick={() => void load()} className="h-9 px-4 rounded-[8px] bg-noc-critical text-white text-[13px] font-medium">Retry</button>} />}
+      {loading && <section className="noc-card"><LoadingState label="Loading current backend data…" /></section>}
 
-      {/* Main Telemetry Row: Interactive Trend Chart (8 cols) + Collector Status (4 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
-        <ChartCard
-          className="xl:col-span-8"
-          title="Network Activity & Latency Trends"
-          subtitle={
-            trendMetric === 'latency'
-              ? 'Fleet mean ICMP round-trip time (ms) over selected window'
-              : 'Responding host count tracked across continuous polls'
-          }
-          actions={
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Metric Mode */}
-              <div
-                className="inline-flex p-0.5 rounded-[8px] bg-noc-bg border border-noc-border"
-                role="group"
-                aria-label="Chart metric"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTrendMetric('latency');
-                    setHoveredIdx(null);
-                  }}
-                  className={`px-2.5 py-1 rounded-[6px] text-[12px] font-medium transition-colors ${
-                    trendMetric === 'latency'
-                      ? 'bg-noc-accent text-white'
-                      : 'text-noc-text-secondary hover:text-noc-text'
-                  }`}
-                >
-                  Latency (ms)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTrendMetric('hosts');
-                    setHoveredIdx(null);
-                  }}
-                  className={`px-2.5 py-1 rounded-[6px] text-[12px] font-medium transition-colors ${
-                    trendMetric === 'hosts'
-                      ? 'bg-noc-accent text-white'
-                      : 'text-noc-text-secondary hover:text-noc-text'
-                  }`}
-                >
-                  Active Hosts
-                </button>
-              </div>
-
-              {/* Range */}
-              <div
-                className="inline-flex p-0.5 rounded-[8px] bg-noc-bg border border-noc-border"
-                role="group"
-                aria-label="Time window"
-              >
-                {(['2h', '12h', '24h'] as const).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => {
-                      setTrendRange(r);
-                      setHoveredIdx(null);
-                    }}
-                    className={`px-2.5 py-1 rounded-[6px] text-[12px] font-mono font-medium transition-colors ${
-                      trendRange === r
-                        ? 'bg-noc-surface text-noc-text border border-noc-border'
-                        : 'text-noc-text-muted hover:text-noc-text border border-transparent'
-                    }`}
-                  >
-                    {r}
-                  </button>
-                ))}
-              </div>
-            </div>
-          }
-          footer={
-            <>
-              <div className="flex flex-wrap items-center gap-4 font-mono tabular-nums">
-                <span>
-                  Min:{' '}
-                  <strong className="text-noc-text">
-                    {chartGeometry.min}
-                    {trendMetric === 'latency' ? ' ms' : ' hosts'}
-                  </strong>
-                </span>
-                <span>
-                  Avg:{' '}
-                  <strong className="text-noc-text">
-                    {chartGeometry.avg}
-                    {trendMetric === 'latency' ? ' ms' : ' hosts'}
-                  </strong>
-                </span>
-                <span>
-                  Peak:{' '}
-                  <strong className="text-noc-text">
-                    {chartGeometry.peak}
-                    {trendMetric === 'latency' ? ' ms' : ' hosts'}
-                  </strong>
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => navigate('analytics')}
-                className="inline-flex items-center gap-1 text-[12px] font-medium text-noc-accent hover:text-noc-accent-hover transition-colors"
-              >
-                <span>Open Full Analytics</span>
-                <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} />
-              </button>
-            </>
-          }
-        >
-          <div className="relative w-full">
-            <svg
-              viewBox="0 0 640 198"
-              className="w-full h-[200px] overflow-visible"
-              role="img"
-              aria-label="Network latency and activity trend chart"
-            >
-              <defs>
-                <linearGradient id="nocTrendGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop
-                    offset="0%"
-                    stopColor={trendMetric === 'latency' ? '#6938F5' : '#00D68F'}
-                    stopOpacity="0.28"
-                  />
-                  <stop
-                    offset="100%"
-                    stopColor={trendMetric === 'latency' ? '#6938F5' : '#00D68F'}
-                    stopOpacity="0.01"
-                  />
-                </linearGradient>
-              </defs>
-
-              {/* Horizontal Gridlines */}
-              {[0, 0.5, 1].map((t) => {
-                const y = Math.round(
-                  chartGeometry.topY + t * (chartGeometry.bottomY - chartGeometry.topY)
-                );
-                const labelVal = Math.round(
-                  chartGeometry.maxVal - t * (chartGeometry.maxVal - chartGeometry.minVal)
-                );
-                return (
-                  <g key={t}>
-                    <line
-                      x1="48"
-                      y1={y}
-                      x2="620"
-                      y2={y}
-                      stroke="var(--noc-border)"
-                      strokeWidth="1"
-                      strokeDasharray={t === 1 ? undefined : '3 4'}
-                    />
-                    <text
-                      x="40"
-                      y={y + 4}
-                      textAnchor="end"
-                      fill="var(--noc-text-muted)"
-                      className="font-mono text-[11px]"
-                    >
-                      {labelVal}
-                      {trendMetric === 'latency' ? 'ms' : ''}
-                    </text>
-                  </g>
-                );
-              })}
-
-              {/* Area + Line */}
-              <path d={chartGeometry.areaPath} fill="url(#nocTrendGrad)" />
-              <path
-                d={chartGeometry.linePath}
-                fill="none"
-                stroke={trendMetric === 'latency' ? '#6938F5' : '#00D68F'}
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-
-              {/* Hover Crosshair & Nodes */}
-              {chartGeometry.points.map((pt, idx) => {
-                const active = hoveredIdx === idx;
-                const strokeColor = trendMetric === 'latency' ? '#6938F5' : '#00D68F';
-                return (
-                  <g key={pt.label}>
-                    {active && (
-                      <line
-                        x1={pt.x}
-                        y1={chartGeometry.topY}
-                        x2={pt.x}
-                        y2={chartGeometry.bottomY}
-                        stroke="var(--noc-border)"
-                        strokeWidth="1"
-                        strokeDasharray="3 3"
-                      />
-                    )}
-                    <circle
-                      cx={pt.x}
-                      cy={pt.y}
-                      r={active ? 5.5 : 3.5}
-                      fill={active ? strokeColor : 'var(--noc-card)'}
-                      stroke={strokeColor}
-                      strokeWidth="2.2"
-                      className="cursor-pointer transition-all"
-                      onMouseEnter={() => setHoveredIdx(idx)}
-                      onMouseLeave={() => setHoveredIdx(null)}
-                    />
-                    <circle
-                      cx={pt.x}
-                      cy={pt.y}
-                      r="14"
-                      fill="transparent"
-                      className="cursor-pointer"
-                      onMouseEnter={() => setHoveredIdx(idx)}
-                      onMouseLeave={() => setHoveredIdx(null)}
-                    />
-                    <text
-                      x={pt.x}
-                      y="186"
-                      textAnchor={
-                        idx === 0 ? 'start' : idx === chartGeometry.points.length - 1 ? 'end' : 'middle'
-                      }
-                      fill={active ? 'var(--noc-text)' : 'var(--noc-text-muted)'}
-                      className="font-mono text-[11px]"
-                    >
-                      {pt.label}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
-
-            {/* Floating Hover Readout */}
-            {hoveredIdx !== null && chartGeometry.points[hoveredIdx] && (
-              <div className="absolute top-2 right-2 px-3 py-1.5 rounded-[8px] bg-noc-surface border border-noc-border shadow-[var(--noc-shadow-elevated)] flex items-center gap-2 pointer-events-none">
-                <span className="text-[11.5px] font-mono text-noc-text-secondary">
-                  {chartGeometry.points[hoveredIdx].label}
-                </span>
-                <span className="text-[12.5px] font-mono font-semibold tabular-nums text-noc-text">
-                  {trendMetric === 'latency'
-                    ? `${chartGeometry.points[hoveredIdx].value.toFixed(1)} ms`
-                    : `${chartGeometry.points[hoveredIdx].value} hosts`}
-                </span>
-              </div>
-            )}
-          </div>
-        </ChartCard>
-
-        {/* Backend Collector Status Card */}
-        <section className="xl:col-span-4 noc-card p-5 sm:p-6 flex flex-col justify-between gap-5">
-          <div className="flex flex-col gap-4">
-            <header className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-noc-text">
-                  Collector Engine Status
-                </h3>
-                <p className="text-[12px] text-noc-text-secondary mt-0.5">
-                  Local ICMP probe &amp; SQLite store
-                </p>
-              </div>
-              <BackendStatusIndicator status={backendStatus} />
-            </header>
-
-            <dl className="grid grid-cols-1 gap-2.5">
-              <div className="noc-surface px-3.5 py-2.5 flex items-center justify-between gap-3">
-                <dt className="inline-flex items-center gap-2 text-[12.5px] text-noc-text-secondary">
-                  <Network className="w-4 h-4 text-noc-accent" strokeWidth={1.85} />
-                  <span>API Endpoint</span>
-                </dt>
-                <dd className="font-mono text-[12px] tabular-nums text-noc-text truncate">
-                  {settings.backendUrl.replace(/^https?:\/\//, '')}
-                </dd>
-              </div>
-
-              <div className="noc-surface px-3.5 py-2.5 flex items-center justify-between gap-3">
-                <dt className="inline-flex items-center gap-2 text-[12.5px] text-noc-text-secondary">
-                  <Cpu className="w-4 h-4 text-noc-info" strokeWidth={1.85} />
-                  <span>Probe Pool</span>
-                </dt>
-                <dd className="font-mono text-[12px] tabular-nums text-noc-text">
-                  {settings.defaultConcurrency} threads · {settings.defaultTimeoutMs} ms
-                </dd>
-              </div>
-
-              <div className="noc-surface px-3.5 py-2.5 flex items-center justify-between gap-3">
-                <dt className="inline-flex items-center gap-2 text-[12.5px] text-noc-text-secondary">
-                  <Database className="w-4 h-4 text-noc-success" strokeWidth={1.85} />
-                  <span>Storage Store</span>
-                </dt>
-                <dd className="font-mono text-[12px] text-noc-success">
-                  SQLite WAL · Healthy
-                </dd>
-              </div>
-            </dl>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-noc-border-subtle">
-            <button
-              type="button"
-              onClick={() => {
-                cycleBackendStatus();
-                showToast({
-                  tone: 'info',
-                  title: 'Collector state cycled',
-                  message: 'Updated engine connection indicator preview.',
-                });
-              }}
-              className="flex-1 h-9 px-3 rounded-[8px] border border-noc-border bg-noc-surface hover:bg-noc-surface-hover text-[12.5px] font-medium text-noc-text inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
-            >
-              <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.9} />
-              <span>Test State</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('settings')}
-              className="h-9 px-3.5 rounded-[8px] bg-noc-accent/15 border border-noc-accent/30 hover:bg-noc-accent/25 text-[12.5px] font-medium text-noc-text transition-colors whitespace-nowrap"
-            >
-              Configure
-            </button>
-          </div>
-        </section>
-      </div>
-
-      {/* Second Row: Alerts Overview (5 cols) + Recent Scan Activity (7 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* Alerts Overview */}
-        <section className="xl:col-span-5 noc-card overflow-hidden flex flex-col">
-          <header className="px-5 py-4 border-b border-noc-border flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <BellRing className="w-4 h-4 text-noc-critical" strokeWidth={1.9} />
-              <div>
-                <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-noc-text">
-                  Active Alerts
-                </h3>
-                <p className="text-[12px] text-noc-text-secondary">
-                  {activeAlerts.length} open or acknowledged incidents
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => navigate('alerts')}
-              className="text-[12.5px] font-medium text-noc-accent hover:text-noc-accent-hover inline-flex items-center gap-1 whitespace-nowrap"
-            >
-              <span>View All</span>
-              <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} />
-            </button>
-          </header>
-
-          <div className="divide-y divide-noc-border-subtle">
-            {activeAlerts.length === 0 ? (
-              <div className="p-6 text-center text-[13px] text-noc-text-secondary">
-                All threshold alerts are resolved.
-              </div>
-            ) : (
-              activeAlerts.map((alert) => (
-                <div
-                  key={alert.id}
-                  className="px-5 py-3.5 flex flex-col gap-2 hover:bg-noc-surface/45 transition-colors"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <AlertSeverityBadge severity={alert.severity} />
-                    <span className="font-mono text-[11.5px] tabular-nums text-noc-text-muted">
-                      {alert.relativeTime}
-                    </span>
-                  </div>
-                  <p className="text-[13px] font-medium text-noc-text leading-[1.4]">
-                    {alert.description}
-                  </p>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[12px] tabular-nums text-noc-text-secondary">
-                      {alert.device} ({alert.ip})
-                    </span>
-                    {alert.status === 'Open' ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          acknowledgeAlert(alert.id);
-                          showToast({
-                            tone: 'info',
-                            title: `Acknowledged ${alert.ip}`,
-                            message: alert.description,
-                          });
-                        }}
-                        className="px-2.5 py-1 rounded-[6px] border border-noc-border bg-noc-surface hover:bg-noc-surface-hover text-[11.5px] font-medium text-noc-text transition-colors"
-                      >
-                        Acknowledge
-                      </button>
-                    ) : (
-                      <span className="text-[11.5px] font-medium text-noc-warning">
-                        Acknowledged
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
+      {!loading && !error && data && <>
+        <section aria-label="Key network metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+          <MetricCard label="Total Discovered" value={totalDiscovered ?? 0} supporting={`Across ${data.networks.total} configured networks`} icon={<Server className="w-4 h-4" strokeWidth={1.9} />} tone="accent" onClick={() => navigate('devices')} />
+          <MetricCard label="Responding Devices" value={deviceCounts?.responding ?? 0} supporting="Latest persisted inventory response" icon={<CheckCircle2 className="w-4 h-4" strokeWidth={1.9} />} tone="success" onClick={() => navigate('devices')} />
+          <MetricCard label="No Ping Response" value={deviceCounts?.no_response ?? 0} supporting={`${deviceCounts?.probe_error ?? 0} probe errors are separate`} icon={<WifiOff className="w-4 h-4" strokeWidth={1.9} />} tone="critical" onClick={() => navigate('devices')} />
+          <MetricCard label="Average Latency" value={avgLatency ?? 'No successful responses'} unit={avgLatency === null ? undefined : 'ms'} supporting="Latest successful inventory RTTs" icon={<Gauge className="w-4 h-4" strokeWidth={1.9} />} tone="info" onClick={() => navigate('devices')} />
+          <MetricCard label="Network Availability" value={availabilityLabel} supporting={availability === null ? `Insufficient coverage · ${data.availability.coverage.toFixed(2)}% average` : 'Matches Availability · 24 hours'} icon={<ShieldCheck className="w-4 h-4" strokeWidth={1.9} />} tone={availability === null ? 'warning' : 'success'} onClick={() => navigate('availability')} />
         </section>
 
-        {/* Recent Scan Activity */}
-        <DataTableContainer
-          className="xl:col-span-7"
-          title="Recent Scan Activity"
-          subtitle="Latest subnet sweeps executed by the local scanner"
-          headerActions={
-            <button
-              type="button"
-              onClick={() => navigate('scan-history')}
-              className="text-[12.5px] font-medium text-noc-accent hover:text-noc-accent-hover inline-flex items-center gap-1 whitespace-nowrap"
-            >
-              <span>Full Archive</span>
-              <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} />
-            </button>
-          }
-        >
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-noc-border bg-noc-surface/40">
-                <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">
-                  Scan ID
-                </th>
-                <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">
-                  Target
-                </th>
-                <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted text-right">
-                  Duration
-                </th>
-                <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted text-right">
-                  Found
-                </th>
-                <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">
-                  Status
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-noc-border-subtle">
-              {recentScans.map((scan) => (
-                <tr
-                  key={scan.fullId}
-                  onClick={() => navigate('scan-history')}
-                  className="cursor-pointer hover:bg-noc-surface/50 transition-colors"
-                >
-                  <td className="px-4 py-3 font-mono text-[12px] tabular-nums text-noc-text">
-                    {scan.id}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-[12.5px] tabular-nums text-noc-text">
-                    {scan.target}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-[12px] tabular-nums text-noc-text-secondary text-right">
-                    {scan.duration}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-[12px] tabular-nums text-noc-text text-right">
-                    {scan.foundCount}/{scan.scannedCount}
-                  </td>
-                  <td className="px-4 py-3">
-                    <ScanStatusBadge status={scan.status} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+          <ChartCard className="xl:col-span-8" title="Network Activity & Latency Trends" subtitle={trendMetric === 'latency' ? 'Mean successful ICMP RTT from persisted monitoring observations' : 'Unique responding targets observed in each time bucket'}
+            actions={<div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex p-0.5 rounded-[8px] bg-noc-bg border border-noc-border" role="group" aria-label="Chart metric">
+                {([['latency', 'Latency (ms)'], ['hosts', 'Active Hosts']] as const).map(([metric, label]) => <button key={metric} type="button" onClick={() => { setTrendMetric(metric); setHoveredIdx(null); }} className={`px-2.5 py-1 rounded-[6px] text-[12px] font-medium transition-colors ${trendMetric === metric ? 'bg-noc-accent text-white' : 'text-noc-text-secondary hover:text-noc-text'}`}>{label}</button>)}
+              </div>
+              <div className="inline-flex p-0.5 rounded-[8px] bg-noc-bg border border-noc-border" role="group" aria-label="Time window">
+                {(['2h', '12h', '24h'] as const).map((range) => <button key={range} type="button" onClick={() => { setTrendRange(range); setHoveredIdx(null); }} className={`px-2.5 py-1 rounded-[6px] text-[12px] font-mono font-medium transition-colors ${trendRange === range ? 'bg-noc-surface text-noc-text border border-noc-border' : 'text-noc-text-muted hover:text-noc-text border border-transparent'}`}>{range}</button>)}
+              </div>
+            </div>}
+            footer={<><div className="flex flex-wrap items-center gap-4 font-mono tabular-nums text-[12px]"><span>Min: <strong className="text-noc-text">{geometry.min}{geometry.min !== '—' ? (trendMetric === 'latency' ? ' ms' : ' hosts') : ''}</strong></span><span>Avg: <strong className="text-noc-text">{geometry.avg}{geometry.avg !== '—' ? (trendMetric === 'latency' ? ' ms' : ' hosts') : ''}</strong></span><span>Peak: <strong className="text-noc-text">{geometry.peak}{geometry.peak !== '—' ? (trendMetric === 'latency' ? ' ms' : ' hosts') : ''}</strong></span></div><button type="button" onClick={() => navigate('live-monitor')} className="inline-flex items-center gap-1 text-[12px] font-medium text-noc-accent hover:text-noc-accent-hover transition-colors"><span>Open Live Monitor</span><ArrowRight className="w-3.5 h-3.5" strokeWidth={2} /></button></>}
+          >
+            {geometry.points.length === 0 ? <div className="h-[200px] flex items-center justify-center text-sm text-noc-text-secondary">No persisted monitoring observations in this time range.</div> : <div className="relative w-full">
+              <svg viewBox="0 0 640 198" className="w-full h-[200px] overflow-visible" role="img" aria-label="Persisted network latency and activity trend chart">
+                {[0, 0.5, 1].map((fraction) => { const y = Math.round(geometry.topY + fraction * (geometry.bottomY - geometry.topY)); const label = Math.round(geometry.maxVal - fraction * (geometry.maxVal - geometry.minVal)); return <g key={fraction}><line x1="48" y1={y} x2="620" y2={y} stroke="var(--noc-border)" strokeWidth="1" strokeDasharray={fraction === 1 ? undefined : '3 4'} /><text x="40" y={y + 4} textAnchor="end" fill="var(--noc-text-muted)" className="font-mono text-[11px]">{label}{trendMetric === 'latency' ? 'ms' : ''}</text></g>; })}
+                {geometry.paths.map((path, index) => <path key={index} d={path} fill="none" stroke={trendMetric === 'latency' ? '#6938F5' : '#00D68F'} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />)}
+                {geometry.points.map((point) => <g key={point.start}><circle cx={point.x} cy={point.y} r={hoveredIdx === point.index ? 5 : 3.5} fill="var(--noc-surface)" stroke={trendMetric === 'latency' ? '#6938F5' : '#00D68F'} strokeWidth="2.2" onMouseEnter={() => setHoveredIdx(point.index)} onMouseLeave={() => setHoveredIdx(null)} /><circle cx={point.x} cy={point.y} r="14" fill="transparent" onMouseEnter={() => setHoveredIdx(point.index)} onMouseLeave={() => setHoveredIdx(null)} /><text x={point.x} y="186" textAnchor={point.index === 0 ? 'start' : point.index === series.length - 1 ? 'end' : 'middle'} fill={hoveredIdx === point.index ? 'var(--noc-text)' : 'var(--noc-text-muted)'} className="font-mono text-[11px]">{point.label}</text></g>)}
+              </svg>
+              {hoveredIdx !== null && geometry.points.find((point) => point.index === hoveredIdx) && (() => { const point = geometry.points.find((item) => item.index === hoveredIdx)!; return <div className="absolute top-2 right-2 px-3 py-1.5 rounded-[8px] bg-noc-surface border border-noc-border shadow-[var(--noc-shadow-elevated)] flex items-center gap-2 pointer-events-none"><span className="text-[11.5px] font-mono text-noc-text-secondary">{point.label}</span><span className="text-[12.5px] font-mono font-semibold tabular-nums text-noc-text">{trendMetric === 'latency' ? `${point.value.toFixed(1)} ms` : `${point.value} hosts`}</span></div>; })()}
+            </div>}
+          </ChartCard>
+
+          <section className="xl:col-span-4 noc-card p-5 sm:p-6 flex flex-col justify-between gap-5">
+            <div className="flex flex-col gap-4"><header className="flex items-start justify-between gap-3"><div><h3 className="text-[16px] font-semibold tracking-[-0.01em] text-noc-text">Collector Engine Status</h3><p className="text-[12px] text-noc-text-secondary mt-0.5">Backend health and monitoring state</p></div><BackendStatusIndicator status={backendStatus} /></header>
+              <dl className="grid grid-cols-1 gap-2.5">
+                <div className="noc-surface px-3.5 py-2.5 flex items-center justify-between gap-3"><dt className="inline-flex items-center gap-2 text-[12.5px] text-noc-text-secondary"><Network className="w-4 h-4 text-noc-accent" strokeWidth={1.85} /><span>API Endpoint</span></dt><dd className="font-mono text-[12px] tabular-nums text-noc-text truncate">{API_BASE_URL.replace(/^https?:\/\//, '')}</dd></div>
+                <div className="noc-surface px-3.5 py-2.5 flex items-center justify-between gap-3"><dt className="inline-flex items-center gap-2 text-[12.5px] text-noc-text-secondary"><Cpu className="w-4 h-4 text-noc-info" strokeWidth={1.85} /><span>Probe Configuration</span></dt><dd className="font-mono text-[12px] tabular-nums text-noc-text">{settings.defaultConcurrency} workers · {settings.defaultTimeoutMs} ms</dd></div>
+                <div className="noc-surface px-3.5 py-2.5 flex items-center justify-between gap-3"><dt className="inline-flex items-center gap-2 text-[12.5px] text-noc-text-secondary"><Activity className="w-4 h-4 text-noc-success" strokeWidth={1.85} /><span>Active Sessions</span></dt><dd className="font-mono text-[12px] tabular-nums text-noc-text">{data.activeSessionCount}</dd></div>
+              </dl>
+            </div>
+            <div className="flex items-center gap-2 pt-3 border-t border-noc-border-subtle"><button type="button" onClick={() => void load()} className="flex-1 h-9 px-3 rounded-[8px] border border-noc-border bg-noc-surface hover:bg-noc-surface-hover text-[12.5px] font-medium text-noc-text inline-flex items-center justify-center gap-1.5 transition-colors"><RefreshCw className="w-3.5 h-3.5" strokeWidth={1.9} /><span>Refresh Data</span></button><button type="button" onClick={() => navigate('settings')} className="h-9 px-3.5 rounded-[8px] bg-noc-accent/15 border border-noc-accent/30 hover:bg-noc-accent/25 text-[12.5px] font-medium text-noc-text transition-colors">Configure</button></div>
+          </section>
+        </div>
+
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          <section className="xl:col-span-5 noc-card overflow-hidden flex flex-col"><header className="px-5 py-4 border-b border-noc-border flex items-center justify-between gap-3"><div className="flex items-center gap-2.5"><BellRing className="w-4 h-4 text-noc-text-muted" strokeWidth={1.9} /><div><h3 className="text-[16px] font-semibold tracking-[-0.01em] text-noc-text">Active Alerts</h3><p className="text-[12px] text-noc-text-secondary">Alert service connection</p></div></div><button type="button" onClick={() => navigate('alerts')} className="text-[12.5px] font-medium text-noc-accent hover:text-noc-accent-hover inline-flex items-center gap-1 whitespace-nowrap"><span>View All</span><ArrowRight className="w-3.5 h-3.5" strokeWidth={2} /></button></header><div className="p-6 text-center text-[13px] text-noc-text-secondary">Alert data is not connected to a backend API. No alert count or incidents are reported here.</div></section>
+
+          <DataTableContainer className="xl:col-span-7" title="Recent Scan Activity" subtitle="Latest persisted scan history" headerActions={<button type="button" onClick={() => navigate('scan-history')} className="text-[12.5px] font-medium text-noc-accent hover:text-noc-accent-hover inline-flex items-center gap-1 whitespace-nowrap"><span>Full Archive</span><ArrowRight className="w-3.5 h-3.5" strokeWidth={2} /></button>}>
+            <table className="w-full text-left border-collapse"><thead><tr className="border-b border-noc-border bg-noc-surface/40"><th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">Scan ID</th><th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">Target</th><th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted text-right">Duration</th><th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted text-right">Responders</th><th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">Status</th></tr></thead>
+              <tbody className="divide-y divide-noc-border-subtle">{recentScans.length ? recentScans.map((scan) => <tr key={scan.scan_id} onClick={() => navigate('scan-history')} className="cursor-pointer hover:bg-noc-surface/50 transition-colors"><td className="px-4 py-3 font-mono text-[12px] tabular-nums text-noc-text" title={scan.scan_id}>{scan.scan_id.slice(0, 8)}</td><td className="px-4 py-3 font-mono text-[12.5px] tabular-nums text-noc-text">{scan.target}</td><td className="px-4 py-3 font-mono text-[12px] tabular-nums text-noc-text-secondary text-right">{scanDuration(scan.start_time, scan.completion_time)}</td><td className="px-4 py-3 font-mono text-[12px] tabular-nums text-noc-text text-right">{scan.responding_targets}/{scan.total_targets}</td><td className="px-4 py-3">{scanStatus(scan.status)}</td></tr>) : <tr><td colSpan={5} className="px-4 py-8 text-center text-[13px] text-noc-text-secondary">No scan history is available.</td></tr>}</tbody>
+            </table>
+          </DataTableContainer>
+        </div>
+
+        <DataTableContainer title="Monitored Infrastructure Hosts" subtitle="Latest persisted inventory observations" headerActions={<button type="button" onClick={() => navigate('devices')} className="text-[12.5px] font-medium text-noc-accent hover:text-noc-accent-hover inline-flex items-center gap-1 whitespace-nowrap"><span>Open Device Inventory</span><ArrowRight className="w-3.5 h-3.5" strokeWidth={2} /></button>}>
+          <table className="w-full text-left border-collapse"><thead><tr className="border-b border-noc-border bg-noc-surface/40"><th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">IP Address</th><th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">Device</th><th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">Network</th><th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">Status</th><th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted text-right">Last RTT</th><th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted text-right">Last Successful Response</th></tr></thead>
+            <tbody className="divide-y divide-noc-border-subtle">{keyDevices.length ? keyDevices.map((device) => { const status = deviceStatus(device.observed_status); return <tr key={device.device_id} onClick={() => { setSelectedDeviceIp(device.ip_address); navigate('devices'); }} className="cursor-pointer hover:bg-noc-surface/50 transition-colors"><td className="px-4 py-3 font-mono text-[12.5px] font-medium tabular-nums text-noc-text">{device.ip_address}</td><td className="px-4 py-3 text-[13px] text-noc-text">{device.name || device.hostname || '—'}</td><td className="px-4 py-3 font-mono text-[12px] tabular-nums text-noc-text-secondary">{device.networks.length ? device.networks.map((network) => network.cidr).join(', ') : 'Unassigned'}</td><td className="px-4 py-3"><MetricStatus label={status.label} tone={status.tone} /></td><td className="px-4 py-3 font-mono text-[12.5px] tabular-nums text-noc-text text-right">{device.last_response_time_ms !== null ? `${device.last_response_time_ms.toFixed(1)} ms` : '—'}</td><td className="px-4 py-3 font-mono text-[12px] tabular-nums text-noc-text-secondary text-right">{timestamp(device.last_successful_response)}</td></tr>; }) : <tr><td colSpan={6} className="px-4 py-8"><EmptyState icon={<Server className="w-6 h-6" />} title="No inventory devices" description="The backend inventory does not contain any discovered devices yet." /></td></tr>}</tbody>
           </table>
         </DataTableContainer>
-      </div>
-
-      {/* Key Tracked Hosts Snapshot */}
-      <DataTableContainer
-        title="Monitored Infrastructure Hosts"
-        subtitle="Quick health view across core gateways, servers, and access points"
-        headerActions={
-          <button
-            type="button"
-            onClick={() => navigate('devices')}
-            className="text-[12.5px] font-medium text-noc-accent hover:text-noc-accent-hover inline-flex items-center gap-1 whitespace-nowrap"
-          >
-            <span>Open Device Inventory</span>
-            <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} />
-          </button>
-        }
-      >
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="border-b border-noc-border bg-noc-surface/40">
-              <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">
-                IP Address
-              </th>
-              <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">
-                Hostname
-              </th>
-              <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">
-                Subnet
-              </th>
-              <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">
-                Status
-              </th>
-              <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted text-right">
-                Latency
-              </th>
-              <th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted text-right">
-                Last Seen
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-noc-border-subtle">
-            {keyDevices.map((dev) => (
-              <tr
-                key={dev.ip}
-                onClick={() => {
-                  setSelectedDeviceIp(dev.ip);
-                  navigate('devices');
-                }}
-                className="cursor-pointer hover:bg-noc-surface/50 transition-colors"
-              >
-                <td className="px-4 py-3 font-mono text-[12.5px] font-medium tabular-nums text-noc-text">
-                  {dev.ip}
-                </td>
-                <td className="px-4 py-3 text-[13px] text-noc-text">
-                  {dev.hostname}
-                </td>
-                <td className="px-4 py-3 font-mono text-[12px] tabular-nums text-noc-text-secondary">
-                  {dev.subnet}
-                </td>
-                <td className="px-4 py-3">
-                  <DeviceStatusBadge status={dev.status} />
-                </td>
-                <td className="px-4 py-3 font-mono text-[12.5px] tabular-nums text-noc-text text-right">
-                  {dev.latencyMs !== null ? `${dev.latencyMs.toFixed(1)} ms` : 'Timeout'}
-                </td>
-                <td className="px-4 py-3 font-mono text-[12px] tabular-nums text-noc-text-secondary text-right">
-                  {dev.lastSeen}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </DataTableContainer>
+      </>}
     </div>
   );
 }

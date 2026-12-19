@@ -29,7 +29,6 @@ interface NavItem {
   id: RouteId;
   label: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
-  showBadge?: boolean;
 }
 
 interface NavGroup {
@@ -57,7 +56,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: 'live-monitor', label: 'Live Monitor', icon: Activity },
       { id: 'availability', label: 'Availability', icon: ShieldCheck },
-      { id: 'alerts', label: 'Alerts', icon: Bell, showBadge: true },
+      { id: 'alerts', label: 'Alerts', icon: Bell },
     ],
   },
   {
@@ -103,13 +102,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
     globalSearch,
     setGlobalSearch,
     backendStatus,
-    cycleBackendStatus,
-    unreadAlertsCount,
     devices,
     networks,
     setSelectedDeviceIp,
     settings,
-    showToast,
   } = useNoc();
 
   const [searchFocused, setSearchFocused] = useState(false);
@@ -262,12 +258,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
                             }`}
                             strokeWidth={1.85}
                           />
-                          {item.showBadge && unreadAlertsCount > 0 && sidebarCollapsed && (
-                            <span
-                              aria-hidden="true"
-                              className="hidden lg:block absolute top-1 right-1 w-2 h-2 rounded-full bg-noc-critical ring-2 ring-noc-sidebar"
-                            />
-                          )}
                         </span>
                         <span
                           className={`flex items-center justify-between gap-2 min-w-0 flex-1 overflow-hidden whitespace-nowrap transition-[max-width,opacity,margin] duration-[280ms] ease-in-out ml-2 max-w-[168px] opacity-100 ${
@@ -277,14 +267,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
                           <span className="text-[13px] font-medium truncate">
                             {item.label}
                           </span>
-                          {item.showBadge && unreadAlertsCount > 0 && (
-                            <span
-                              role="status"
-                              className="inline-flex items-center justify-center min-w-[20px] h-[18px] px-1.5 text-[11px] rounded-full bg-noc-critical text-white font-semibold tabular-nums shrink-0"
-                            >
-                              {unreadAlertsCount}
-                            </span>
-                          )}
                         </span>
                       </button>
                     </Tooltip>
@@ -455,38 +437,22 @@ export function Layout({ children }: { children: React.ReactNode }) {
               )}
             </div>
 
-            {/* Backend Connection Status Toggle */}
-            <Tooltip label="Cycle engine connection state" side="bottom">
-              <button
-                type="button"
-                onClick={() => {
-                  cycleBackendStatus();
-                  showToast({
-                    tone: 'info',
-                    title: 'Collector connection state updated',
-                    message: 'Previewing local FastAPI engine connection status.',
-                  });
-                }}
-                className="hidden sm:inline-flex items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-noc-accent rounded-[8px]"
-              >
+            {/* Backend API status is updated by the Dashboard health check. */}
+            <Tooltip label="Backend API status" side="bottom">
+              <span className="hidden sm:inline-flex items-center">
                 <BackendStatusIndicator status={backendStatus} />
-              </button>
+              </span>
             </Tooltip>
 
             {/* Unread Alerts Shortcut */}
-            <Tooltip label="View active alerts" side="bottom">
+            <Tooltip label="Open alerts" side="bottom">
               <button
                 type="button"
                 onClick={() => navigate('alerts')}
-                aria-label={`View ${unreadAlertsCount} unread alerts`}
+                aria-label="Open alerts"
                 className="relative inline-flex items-center justify-center w-9 h-9 rounded-[8px] bg-noc-surface border border-noc-border text-noc-text-secondary hover:text-noc-text hover:bg-noc-surface-hover transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-noc-accent"
               >
                 <Bell className="w-4 h-4" strokeWidth={1.85} aria-hidden="true" />
-                {unreadAlertsCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-noc-critical text-white text-[10px] font-semibold flex items-center justify-center tabular-nums">
-                    {unreadAlertsCount}
-                  </span>
-                )}
               </button>
             </Tooltip>
 

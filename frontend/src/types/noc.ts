@@ -112,19 +112,6 @@ export interface AvailabilityDeviceRow {
   lastChecked: string;
 }
 
-export interface ReportRecord {
-  id: string;
-  name: string;
-  type: string;
-  network: string;
-  generatedAt: string;
-  status: 'Ready';
-  hostsSummary: string;
-  avgRtt: string;
-  availability: string;
-  rows: Array<{ ip: string; hostname: string; avgLatency: string; tone: 'normal' | 'warning' }>;
-}
-
 export interface NocSettings {
   backendUrl: string;
   defaultTimeoutMs: number;

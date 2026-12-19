@@ -1,160 +1,10 @@
-import { useMemo, useState } from 'react';
-import {
-  ArrowRight,
-  Gauge,
-  History,
-  Server,
-  ShieldCheck,
-} from 'lucide-react';
-import { SampleDataBadge } from '../components/StatusBadge';
-import { ChartCard, MetricCard, PageHeader } from '../components/ui';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, Gauge, History, RefreshCw, Server, ShieldCheck } from 'lucide-react';
+import { scannerApi } from '../api/client';
+import { ChartCard, EmptyState, ErrorState, LoadingState, MetricCard, PageHeader } from '../components/ui';
 import { useNoc } from '../context/NocContext';
-
-type AnalyticsRange = '24h' | '7d' | '30d' | 'custom';
-
-interface RangeDataset {
-  subtitle: string;
-  discoveredDevices: number;
-  avgLatency: string;
-  availability: string;
-  totalScans: number;
-  latencyPoints: Array<{ label: string; value: number }>;
-  responseBars: Array<{ label: string; successPct: number; failedPct: number }>;
-  discoveryPoints: Array<{ label: string; value: number }>;
-}
-
-const RANGE_DATA: Record<AnalyticsRange, RangeDataset> = {
-  '24h': {
-    subtitle: '24h',
-    discoveredDevices: 142,
-    avgLatency: '12.6',
-    availability: '99.4%',
-    totalScans: 14,
-    latencyPoints: [
-      { label: '00:00', value: 11.2 },
-      { label: '04:00', value: 10.4 },
-      { label: '08:00', value: 13.8 },
-      { label: '12:00', value: 15.1 },
-      { label: '16:00', value: 14.2 },
-      { label: '20:00', value: 12.1 },
-      { label: 'Now', value: 11.8 },
-    ],
-    responseBars: [
-      { label: '00:00', successPct: 98, failedPct: 0 },
-      { label: '04:00', successPct: 99, failedPct: 0 },
-      { label: '08:00', successPct: 95, failedPct: 3 },
-      { label: '12:00', successPct: 96, failedPct: 2 },
-      { label: '16:00', successPct: 91, failedPct: 7 },
-      { label: '20:00', successPct: 98, failedPct: 0 },
-      { label: 'Now', successPct: 99, failedPct: 0 },
-    ],
-    discoveryPoints: [
-      { label: '00:00', value: 136 },
-      { label: '04:00', value: 136 },
-      { label: '08:00', value: 139 },
-      { label: '12:00', value: 140 },
-      { label: '16:00', value: 141 },
-      { label: '20:00', value: 142 },
-      { label: 'Now', value: 142 },
-    ],
-  },
-  '7d': {
-    subtitle: '7d',
-    discoveredDevices: 142,
-    avgLatency: '14.8',
-    availability: '99.1%',
-    totalScans: 48,
-    latencyPoints: [
-      { label: 'Dec 10', value: 10.2 },
-      { label: 'Dec 11', value: 11.4 },
-      { label: 'Dec 12', value: 9.0 },
-      { label: 'Dec 13', value: 14.4 },
-      { label: 'Dec 14', value: 16.8 },
-      { label: 'Dec 15', value: 12.6 },
-      { label: 'Dec 16', value: 13.8 },
-    ],
-    responseBars: [
-      { label: 'Dec 10', successPct: 92, failedPct: 0 },
-      { label: 'Dec 11', successPct: 94, failedPct: 0 },
-      { label: 'Dec 12', successPct: 90, failedPct: 0 },
-      { label: 'Dec 13', successPct: 82, failedPct: 10 },
-      { label: 'Dec 14', successPct: 94, failedPct: 0 },
-      { label: 'Dec 15', successPct: 92, failedPct: 0 },
-      { label: 'Dec 16', successPct: 95, failedPct: 0 },
-    ],
-    discoveryPoints: [
-      { label: 'Dec 10', value: 87 },
-      { label: 'Dec 11', value: 93 },
-      { label: 'Dec 12', value: 102 },
-      { label: 'Dec 13', value: 111 },
-      { label: 'Dec 14', value: 120 },
-      { label: 'Dec 15', value: 129 },
-      { label: 'Dec 16', value: 142 },
-    ],
-  },
-  '30d': {
-    subtitle: '30d',
-    discoveredDevices: 142,
-    avgLatency: '15.4',
-    availability: '98.9%',
-    totalScans: 196,
-    latencyPoints: [
-      { label: 'Nov 18', value: 16.2 },
-      { label: 'Nov 23', value: 15.0 },
-      { label: 'Nov 28', value: 17.4 },
-      { label: 'Dec 03', value: 14.8 },
-      { label: 'Dec 08', value: 13.9 },
-      { label: 'Dec 12', value: 15.6 },
-      { label: 'Dec 16', value: 14.1 },
-    ],
-    responseBars: [
-      { label: 'Nov 18', successPct: 90, failedPct: 4 },
-      { label: 'Nov 23', successPct: 94, failedPct: 2 },
-      { label: 'Nov 28', successPct: 86, failedPct: 8 },
-      { label: 'Dec 03', successPct: 93, failedPct: 2 },
-      { label: 'Dec 08', successPct: 95, failedPct: 1 },
-      { label: 'Dec 12', successPct: 91, failedPct: 5 },
-      { label: 'Dec 16', successPct: 96, failedPct: 1 },
-    ],
-    discoveryPoints: [
-      { label: 'Nov 18', value: 64 },
-      { label: 'Nov 23', value: 78 },
-      { label: 'Nov 28', value: 91 },
-      { label: 'Dec 03', value: 104 },
-      { label: 'Dec 08', value: 118 },
-      { label: 'Dec 12', value: 130 },
-      { label: 'Dec 16', value: 142 },
-    ],
-  },
-  custom: {
-    subtitle: 'Custom',
-    discoveredDevices: 142,
-    avgLatency: '13.9',
-    availability: '99.2%',
-    totalScans: 32,
-    latencyPoints: [
-      { label: 'Dec 12', value: 11.8 },
-      { label: 'Dec 13', value: 14.9 },
-      { label: 'Dec 14', value: 15.7 },
-      { label: 'Dec 15', value: 13.1 },
-      { label: 'Dec 16', value: 13.9 },
-    ],
-    responseBars: [
-      { label: 'Dec 12', successPct: 95, failedPct: 0 },
-      { label: 'Dec 13', successPct: 84, failedPct: 9 },
-      { label: 'Dec 14', successPct: 94, failedPct: 2 },
-      { label: 'Dec 15', successPct: 96, failedPct: 0 },
-      { label: 'Dec 16', successPct: 97, failedPct: 0 },
-    ],
-    discoveryPoints: [
-      { label: 'Dec 12', value: 108 },
-      { label: 'Dec 13', value: 116 },
-      { label: 'Dec 14', value: 126 },
-      { label: 'Dec 15', value: 134 },
-      { label: 'Dec 16', value: 142 },
-    ],
-  },
-};
+import { localDateValue, periodRange } from './availabilityData.mjs';
+import { loadAnalyticsData, type AnalyticsData, type AnalyticsRange, type AnalyticsRangeInput, type AnalyticsBucket, type MonitoringBucket } from './analyticsData.mjs';
 
 const RANGE_OPTIONS: Array<{ id: AnalyticsRange; label: string }> = [
   { id: '24h', label: '24 Hours' },
@@ -163,437 +13,166 @@ const RANGE_OPTIONS: Array<{ id: AnalyticsRange; label: string }> = [
   { id: 'custom', label: 'Custom' },
 ];
 
+function lineGeometry(buckets: AnalyticsBucket[], values: Array<number | null>, maxOverride?: number) {
+  const max = maxOverride ?? Math.max(1, ...values.filter((value): value is number => value !== null)) * 1.1;
+  const points = buckets.flatMap((bucket, index) => {
+    const value = values[index];
+    if (value === null) return [];
+    const x = 48 + index * (448 / Math.max(1, buckets.length - 1));
+    const y = 124 - Math.max(0, Math.min(max, value)) / max * 102;
+    return [{ ...bucket, index, value, x: Math.round(x), y: Math.round(y) }];
+  });
+  const runs: typeof points[] = [];
+  for (const point of points) {
+    const last = runs[runs.length - 1];
+    if (last && last[last.length - 1].index === point.index - 1) last.push(point);
+    else runs.push([point]);
+  }
+  return { points, paths: runs.filter((run) => run.length > 1).map((run) => run.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ')), max };
+}
+
+function displayRange(data: AnalyticsData) {
+  return `${data.start.toLocaleString()} – ${data.end.toLocaleString()}`;
+}
+
 export function AnalyticsPage() {
-  const { networks, scanHistory, navigate } = useNoc();
+  const { navigate } = useNoc();
   const [range, setRange] = useState<AnalyticsRange>('7d');
-  const [customStart, setCustomStart] = useState('2026-12-12');
-  const [customEnd, setCustomEnd] = useState('2026-12-16');
-  const [hoveredLatencyIdx, setHoveredLatencyIdx] = useState<number | null>(null);
-  const [hoveredBarIdx, setHoveredBarIdx] = useState<number | null>(null);
-  const [hoveredDiscoveryIdx, setHoveredDiscoveryIdx] = useState<number | null>(null);
+  const [customStart, setCustomStart] = useState(() => { const date = new Date(); date.setDate(date.getDate() - 7); return localDateValue(date); });
+  const [customEnd, setCustomEnd] = useState(() => localDateValue(new Date()));
+  const [appliedRange, setAppliedRange] = useState<AnalyticsRangeInput>();
+  const [data, setData] = useState<AnalyticsData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string>();
+  const [inputError, setInputError] = useState<string>();
+  const [hoveredLatency, setHoveredLatency] = useState<number | null>(null);
+  const [hoveredOutcome, setHoveredOutcome] = useState<number | null>(null);
+  const [hoveredScan, setHoveredScan] = useState<number | null>(null);
+  const requestSequence = useRef(0);
 
-  const activeData = RANGE_DATA[range];
+  const load = useCallback(async () => {
+    if (range === 'custom' && !appliedRange) return;
+    const sequence = ++requestSequence.current;
+    setLoading(true);
+    setError(undefined);
+    setData(null);
+    try {
+      const result = await loadAnalyticsData(scannerApi, range, appliedRange);
+      if (sequence !== requestSequence.current) return;
+      setData(result);
+    } catch (err) {
+      if (sequence !== requestSequence.current) return;
+      setData(null);
+      setError(err instanceof Error ? err.message : 'Analytics data could not be loaded.');
+    } finally {
+      if (sequence === requestSequence.current) setLoading(false);
+    }
+  }, [range, appliedRange]);
 
-  const totalDiscoveredFromNetworks = useMemo(
-    () => networks.reduce((sum, net) => sum + net.discovered, 0),
-    [networks]
-  );
+  useEffect(() => {
+    if (range === 'custom' && !appliedRange) {
+      requestSequence.current += 1;
+      setData(null);
+      setError(undefined);
+      setLoading(false);
+      return () => { requestSequence.current += 1; };
+    }
+    void load();
+    return () => { requestSequence.current += 1; };
+  }, [load, range, appliedRange]);
 
-  const effectiveDeviceCount =
-    totalDiscoveredFromNetworks > 0 ? totalDiscoveredFromNetworks : activeData.discoveredDevices;
+  const latencyBuckets = data?.monitoring.buckets ?? [];
+  const latencyChart = useMemo(() => lineGeometry(latencyBuckets, latencyBuckets.map((bucket) => bucket.latencyMs)), [latencyBuckets]);
+  const scanBuckets = data?.scanBuckets ?? [];
+  const scanChart = useMemo(() => lineGeometry(scanBuckets, scanBuckets.map((bucket) => bucket.scanCount)), [scanBuckets]);
+  const maxOutcomeCount = Math.max(1, ...latencyBuckets.map((bucket) => bucket.responseCount + bucket.noResponseCount + bucket.errorCount));
 
-  const extraUserScans = Math.max(0, scanHistory.length - 5);
-  const effectiveTotalScans = activeData.totalScans + extraUserScans;
+  const selectRange = (next: AnalyticsRange) => {
+    setRange(next);
+    setAppliedRange(undefined);
+    setInputError(undefined);
+    setHoveredLatency(null);
+    setHoveredOutcome(null);
+    setHoveredScan(null);
+  };
 
-  const latencyPolylinePoints = useMemo(() => {
-    const pts = activeData.latencyPoints;
-    const minX = 48;
-    const maxX = 496;
-    const step = pts.length > 1 ? (maxX - minX) / (pts.length - 1) : 0;
-    return pts.map((p, idx) => {
-      const x = Math.round(minX + idx * step);
-      const clamped = Math.max(0, Math.min(30, p.value));
-      const y = Math.round(124 - (clamped / 30) * 102);
-      return { ...p, x, y };
-    });
-  }, [activeData.latencyPoints]);
+  const applyCustom = () => {
+    if (!customStart || !customEnd || customStart > customEnd) {
+      requestSequence.current += 1;
+      setData(null);
+      setLoading(false);
+      setError(undefined);
+      setAppliedRange(undefined);
+      setInputError('Choose a valid date range with the start date on or before the end date.');
+      return;
+    }
+    setInputError(undefined);
+    setError(undefined);
+    setAppliedRange(periodRange(customStart, customEnd));
+  };
 
-  const discoveryPolylinePoints = useMemo(() => {
-    const pts = activeData.discoveryPoints;
-    const minX = 48;
-    const maxX = 496;
-    const step = pts.length > 1 ? (maxX - minX) / (pts.length - 1) : 0;
-    return pts.map((p, idx) => {
-      const x = Math.round(minX + idx * step);
-      const clamped = Math.max(0, Math.min(150, p.value));
-      const y = Math.round(124 - (clamped / 150) * 102);
-      return { ...p, x, y };
-    });
-  }, [activeData.discoveryPoints]);
+  return <div className="flex flex-col gap-6">
+    <PageHeader title="Network Analytics" subtitle="Persisted scan and monitoring history for the selected time range"
+      actions={<div className="flex flex-wrap items-center gap-2"><div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-[8px] bg-noc-card border border-noc-border" role="group" aria-label="Time range filter">
+        {RANGE_OPTIONS.map((option) => <button key={option.id} type="button" onClick={() => selectRange(option.id)} className={`px-2.5 py-1 rounded-[6px] text-[12px] font-medium whitespace-nowrap transition-colors ${range === option.id ? 'bg-noc-accent text-white' : 'text-noc-text-secondary hover:text-noc-text hover:bg-noc-surface'}`}>{option.label}</button>)}
+      </div><button type="button" onClick={() => void load()} disabled={loading || (range === 'custom' && !appliedRange)} className="h-9 px-3 rounded-[8px] border border-noc-border bg-noc-surface text-noc-text-secondary hover:text-noc-text hover:bg-noc-surface-hover disabled:opacity-50 text-[12.5px] font-medium inline-flex items-center gap-1.5"><RefreshCw className="w-3.5 h-3.5" /><span>Refresh</span></button></div>} />
 
-  const distributionRows = useMemo(() => {
-    const denom = Math.max(1, totalDiscoveredFromNetworks);
-    return networks.map((net, idx) => {
-      const pct = Math.max(3, Math.round((net.discovered / denom) * 100));
-      const barTone =
-        idx < 2 ? 'bg-noc-accent' : idx === 2 ? 'bg-noc-success' : 'bg-noc-warning';
-      return { ...net, pct, barTone };
-    });
-  }, [networks, totalDiscoveredFromNetworks]);
+    {range === 'custom' && <section className="noc-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4"><span className="text-[13px] font-medium text-noc-text">Custom Analytics Window</span><div className="flex flex-wrap items-center gap-3">
+      <label className="inline-flex items-center gap-2"><span className="text-[12px] text-noc-text-secondary">From</span><input type="date" value={customStart} onChange={(event) => setCustomStart(event.target.value)} className="noc-input h-9 px-3 font-mono text-[12px]" /></label>
+      <label className="inline-flex items-center gap-2"><span className="text-[12px] text-noc-text-secondary">To</span><input type="date" value={customEnd} onChange={(event) => setCustomEnd(event.target.value)} className="noc-input h-9 px-3 font-mono text-[12px]" /></label>
+      <button type="button" onClick={applyCustom} className="h-9 px-4 rounded-[8px] bg-noc-accent hover:bg-noc-accent-hover text-white text-[12.5px] font-medium">Apply Range</button>
+    </div></section>}
 
-  return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Network Analytics"
-        subtitle="Longitudinal ICMP round-trip performance, response reliability, and subnet expansion trends"
-        badge={<SampleDataBadge />}
-        actions={
-          <div
-            className="inline-flex flex-wrap items-center gap-1 p-1 rounded-[8px] bg-noc-card border border-noc-border"
-            role="group"
-            aria-label="Time range filter"
-          >
-            {RANGE_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => {
-                  setRange(opt.id);
-                  setHoveredLatencyIdx(null);
-                  setHoveredBarIdx(null);
-                  setHoveredDiscoveryIdx(null);
-                }}
-                className={`px-2.5 py-1 rounded-[6px] text-[12px] font-medium whitespace-nowrap transition-colors ${
-                  range === opt.id
-                    ? 'bg-noc-accent text-white'
-                    : 'text-noc-text-secondary hover:text-noc-text hover:bg-noc-surface'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        }
-      />
+    {inputError && <p role="alert" className="text-[13px] text-noc-critical">{inputError}</p>}
+    {data && <p className="text-[11.5px] text-noc-text-muted">Selected data window: {displayRange(data)}</p>}
+    {error && <ErrorState title="Analytics data unavailable" description={error} action={<button type="button" onClick={() => void load()} className="h-9 px-4 rounded-[8px] bg-noc-critical text-white text-[13px] font-medium">Retry</button>} />}
+    {loading && <section className="noc-card"><LoadingState label="Loading persisted analytics data…" /></section>}
 
-      {range === 'custom' && (
-        <section className="noc-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-          <span className="text-[13px] font-medium text-noc-text">Custom Analytics Window</span>
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="inline-flex items-center gap-2">
-              <span className="text-[12px] text-noc-text-secondary">From</span>
-              <input
-                type="date"
-                value={customStart}
-                onChange={(e) => setCustomStart(e.target.value)}
-                className="noc-input h-9 px-3 font-mono text-[12px]"
-              />
-            </label>
-            <label className="inline-flex items-center gap-2">
-              <span className="text-[12px] text-noc-text-secondary">To</span>
-              <input
-                type="date"
-                value={customEnd}
-                onChange={(e) => setCustomEnd(e.target.value)}
-                className="noc-input h-9 px-3 font-mono text-[12px]"
-              />
-            </label>
-          </div>
-        </section>
-      )}
-
-      {/* 4 Summary KPIs */}
+    {!loading && !error && data && <>
       <section aria-label="Analytics summary metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <MetricCard
-          label="Total Discovered Devices"
-          value={effectiveDeviceCount}
-          supporting="Active scan inventory"
-          icon={<Server className="w-4 h-4" strokeWidth={1.9} />}
-          tone="accent"
-        />
-        <MetricCard
-          label="Average Latency"
-          value={activeData.avgLatency}
-          unit="ms"
-          supporting="Mean recorded RTT"
-          icon={<Gauge className="w-4 h-4" strokeWidth={1.9} />}
-          tone="info"
-        />
-        <MetricCard
-          label="Network Availability"
-          value={activeData.availability}
-          supporting="Monitor checks SLA"
-          icon={<ShieldCheck className="w-4 h-4" strokeWidth={1.9} />}
-          tone="success"
-        />
-        <MetricCard
-          label="Total Scans"
-          value={effectiveTotalScans}
-          supporting="Manual & scheduled"
-          icon={<History className="w-4 h-4" strokeWidth={1.9} />}
-          tone="accent"
-        />
+        <MetricCard label="Total Discovered Devices" value={data.inventoryCount} supporting="Current backend inventory; not a historical count" icon={<Server className="w-4 h-4" strokeWidth={1.9} />} tone="accent" />
+        <MetricCard label="Average Latency" value={data.monitoring.averageLatency === null ? 'No successful observations' : data.monitoring.averageLatency.toFixed(2)} unit={data.monitoring.averageLatency === null ? undefined : 'ms'} supporting="Successful persisted observations in range" icon={<Gauge className="w-4 h-4" strokeWidth={1.9} />} tone="info" />
+        <MetricCard label="Network Availability" value={data.availability.percentage === null ? 'Insufficient data' : `${data.availability.percentage.toFixed(2)}%`} supporting={data.availability.percentage === null ? `Average coverage ${data.availability.coverage.toFixed(2)}%` : 'Matches Availability page for this range'} icon={<ShieldCheck className="w-4 h-4" strokeWidth={1.9} />} tone={data.availability.percentage === null ? 'warning' : 'success'} />
+        <MetricCard label="Total Scans" value={data.scanCount} supporting={`From ${data.scanHistoryCount} retained scan records`} icon={<History className="w-4 h-4" strokeWidth={1.9} />} tone="accent" />
       </section>
 
-      {/* Section 1 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-noc-border-subtle">
-        <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-noc-text">
-          Continuous Monitoring Statistics
-        </h2>
-        <span className="text-[12px] text-noc-text-muted">Source: Live Monitor SQLite logs</span>
-      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-noc-border-subtle"><h2 className="text-[17px] font-semibold tracking-[-0.01em] text-noc-text">Continuous Monitoring Statistics</h2><span className="text-[12px] text-noc-text-muted">Source: persisted monitoring observations · {data.monitoring.observationCount.toLocaleString()} records</span></div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <ChartCard
-          title={`Average Latency Over Time (${activeData.subtitle})`}
-          subtitle="Daily mean ICMP RTT across monitored hosts"
-          actions={
-            hoveredLatencyIdx !== null && latencyPolylinePoints[hoveredLatencyIdx] ? (
-              <span className="px-2.5 py-1 rounded-[6px] bg-noc-surface border border-noc-border font-mono text-[11.5px] tabular-nums text-noc-text">
-                {latencyPolylinePoints[hoveredLatencyIdx].label}:{' '}
-                {latencyPolylinePoints[hoveredLatencyIdx].value.toFixed(1)} ms
-              </span>
-            ) : undefined
-          }
-        >
-          <svg viewBox="0 0 520 154" className="w-full h-[160px]" role="img" aria-label={`Average latency over ${activeData.subtitle}`}>
-            <defs>
-              <linearGradient id="anaLatGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#4299F5" stopOpacity="0.26" />
-                <stop offset="100%" stopColor="#4299F5" stopOpacity="0.01" />
-              </linearGradient>
-            </defs>
-            <line x1="40" y1="22" x2="500" y2="22" stroke="var(--noc-border)" strokeWidth="1" strokeDasharray="3 4" />
-            <line x1="40" y1="73" x2="500" y2="73" stroke="var(--noc-border)" strokeWidth="1" strokeDasharray="3 4" />
-            <line x1="40" y1="124" x2="500" y2="124" stroke="var(--noc-border)" strokeWidth="1" />
-            <text x="34" y="26" textAnchor="end" fill="var(--noc-text-muted)" className="font-mono text-[11px]">30ms</text>
-            <text x="34" y="77" textAnchor="end" fill="var(--noc-text-muted)" className="font-mono text-[11px]">15ms</text>
-            <text x="34" y="128" textAnchor="end" fill="var(--noc-text-muted)" className="font-mono text-[11px]">0ms</text>
-
-            <path
-              d={`${latencyPolylinePoints.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')} L ${latencyPolylinePoints[latencyPolylinePoints.length - 1].x} 124 L ${latencyPolylinePoints[0].x} 124 Z`}
-              fill="url(#anaLatGrad)"
-            />
-            <polyline
-              fill="none"
-              stroke="#4299F5"
-              strokeWidth="2.4"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              points={latencyPolylinePoints.map((p) => `${p.x},${p.y}`).join(' ')}
-            />
-            {latencyPolylinePoints.map((p, idx) => (
-              <g key={p.label}>
-                <circle
-                  cx={p.x}
-                  cy={p.y}
-                  r={hoveredLatencyIdx === idx ? 5.5 : 3.5}
-                  fill={hoveredLatencyIdx === idx ? '#4299F5' : 'var(--noc-card)'}
-                  stroke="#4299F5"
-                  strokeWidth="2"
-                  className="cursor-pointer"
-                  onMouseEnter={() => setHoveredLatencyIdx(idx)}
-                  onMouseLeave={() => setHoveredLatencyIdx(null)}
-                />
-                <circle
-                  cx={p.x}
-                  cy={p.y}
-                  r="12"
-                  fill="transparent"
-                  className="cursor-pointer"
-                  onMouseEnter={() => setHoveredLatencyIdx(idx)}
-                  onMouseLeave={() => setHoveredLatencyIdx(null)}
-                />
-              </g>
-            ))}
-            <text x={latencyPolylinePoints[0].x} y="144" fill="var(--noc-text-muted)" className="font-mono text-[11px]">
-              {latencyPolylinePoints[0].label}
-            </text>
-            <text
-              x={latencyPolylinePoints[Math.floor(latencyPolylinePoints.length / 2)].x}
-              y="144"
-              textAnchor="middle"
-              fill="var(--noc-text-muted)"
-              className="font-mono text-[11px]"
-            >
-              {latencyPolylinePoints[Math.floor(latencyPolylinePoints.length / 2)].label}
-            </text>
-            <text
-              x={latencyPolylinePoints[latencyPolylinePoints.length - 1].x}
-              y="144"
-              textAnchor="end"
-              fill="var(--noc-text-muted)"
-              className="font-mono text-[11px]"
-            >
-              {latencyPolylinePoints[latencyPolylinePoints.length - 1].label}
-            </text>
-          </svg>
+        <ChartCard title={`Average Latency Over Time (${range})`} subtitle="Mean RTT per time bucket; successful observations only" actions={hoveredLatency !== null && latencyChart.points.find((point) => point.index === hoveredLatency) ? (() => { const point = latencyChart.points.find((item) => item.index === hoveredLatency)!; return <span className="px-2.5 py-1 rounded-[6px] bg-noc-surface border border-noc-border font-mono text-[11.5px] text-noc-text">{point.label}: {point.value.toFixed(2)} ms</span>; })() : undefined}>
+          {latencyChart.points.length === 0 ? <div className="h-[160px] flex items-center justify-center text-sm text-noc-text-secondary">No successful monitoring observations in this range.</div> : <svg viewBox="0 0 520 154" className="w-full h-[160px]" role="img" aria-label={`Average successful monitoring latency over ${range}`}>
+            {[0, 0.5, 1].map((fraction) => { const y = 22 + fraction * 102; const value = latencyChart.max * (1 - fraction); return <g key={fraction}><line x1="40" y1={y} x2="500" y2={y} stroke="var(--noc-border)" strokeWidth="1" strokeDasharray={fraction === 1 ? undefined : '3 4'} /><text x="34" y={y + 4} textAnchor="end" fill="var(--noc-text-muted)" className="font-mono text-[11px]">{value.toFixed(1)} ms</text></g>; })}
+            {latencyChart.paths.map((path, index) => <path key={index} d={path} fill="none" stroke="#4299F5" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />)}
+            {latencyChart.points.map((point) => <g key={point.start}><circle cx={point.x} cy={point.y} r={hoveredLatency === point.index ? 5.5 : 3.5} fill="var(--noc-card)" stroke="#4299F5" strokeWidth="2" onMouseEnter={() => setHoveredLatency(point.index)} onMouseLeave={() => setHoveredLatency(null)} /><circle cx={point.x} cy={point.y} r="12" fill="transparent" onMouseEnter={() => setHoveredLatency(point.index)} onMouseLeave={() => setHoveredLatency(null)} />{(point.index === 0 || point.index === Math.floor(latencyBuckets.length / 2) || point.index === latencyBuckets.length - 1) && <text x={point.x} y="144" textAnchor={point.index === 0 ? 'start' : point.index === latencyBuckets.length - 1 ? 'end' : 'middle'} fill="var(--noc-text-muted)" className="font-mono text-[11px]">{point.label}</text>}</g>)}
+          </svg>}
         </ChartCard>
 
-        <ChartCard
-          title="Successful vs. Failed Responses"
-          subtitle="Daily ICMP check outcome distribution"
-          actions={
-            <div className="flex items-center gap-3 text-[12px] text-noc-text-secondary">
-              {hoveredBarIdx !== null && activeData.responseBars[hoveredBarIdx] && (
-                <span className="px-2 py-0.5 rounded-[6px] bg-noc-surface border border-noc-border font-mono text-[11px] tabular-nums text-noc-text">
-                  {activeData.responseBars[hoveredBarIdx].label}: {activeData.responseBars[hoveredBarIdx].successPct}% OK /{' '}
-                  {activeData.responseBars[hoveredBarIdx].failedPct}% Fail
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-[2px] bg-noc-success" aria-hidden="true" />
-                Pass
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-[2px] bg-noc-critical" aria-hidden="true" />
-                Fail
-              </span>
-            </div>
-          }
-        >
-          <svg viewBox="0 0 520 154" className="w-full h-[160px]" role="img" aria-label="Successful vs failed ICMP responses">
-            <line x1="40" y1="22" x2="500" y2="22" stroke="var(--noc-border)" strokeWidth="1" strokeDasharray="3 4" />
-            <line x1="40" y1="124" x2="500" y2="124" stroke="var(--noc-border)" strokeWidth="1" />
-            {activeData.responseBars.map((bar, idx) => {
-              const step = activeData.responseBars.length > 1 ? 384 / (activeData.responseBars.length - 1) : 0;
-              const x = Math.round(52 + idx * step);
-              const successH = Math.round(bar.successPct);
-              const failedH = Math.round(bar.failedPct);
-              const successY = 124 - successH;
-              const failedY = successY - failedH;
-              const showLabel =
-                idx === 0 ||
-                idx === Math.floor(activeData.responseBars.length / 2) ||
-                idx === activeData.responseBars.length - 1;
-              return (
-                <g
-                  key={bar.label}
-                  className="cursor-pointer"
-                  onMouseEnter={() => setHoveredBarIdx(idx)}
-                  onMouseLeave={() => setHoveredBarIdx(null)}
-                >
-                  <rect x={x} y={successY} width="26" height={successH} fill="#00D68F" rx="3" />
-                  {failedH > 0 && (
-                    <rect x={x} y={failedY} width="26" height={failedH} fill="#FF453A" rx="3" />
-                  )}
-                  {showLabel && (
-                    <text x={x + 13} y="144" textAnchor="middle" fill="var(--noc-text-muted)" className="font-mono text-[11px]">
-                      {bar.label}
-                    </text>
-                  )}
-                </g>
-              );
-            })}
-          </svg>
+        <ChartCard title="Monitoring Outcomes" subtitle="Persisted response, no-response, and error observation counts; errors and gaps remain unknown" actions={<div className="flex flex-wrap items-center gap-3 text-[12px] text-noc-text-secondary"><span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-[2px] bg-noc-success" />Response</span><span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-[2px] bg-noc-critical" />No response</span><span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-[2px] bg-noc-warning" />Error</span></div>}>
+          {data.monitoring.observationCount === 0 ? <div className="h-[160px] flex items-center justify-center text-sm text-noc-text-secondary">No monitoring observations in this range. Unobserved time is unknown.</div> : <svg viewBox="0 0 520 154" className="w-full h-[160px]" role="img" aria-label="Persisted monitoring observation outcomes by time bucket">
+            {[0, 0.5, 1].map((fraction) => { const y = 22 + fraction * 102; const value = Math.round(maxOutcomeCount * (1 - fraction)); return <g key={fraction}><line x1="40" y1={y} x2="500" y2={y} stroke="var(--noc-border)" strokeWidth="1" strokeDasharray={fraction === 1 ? undefined : '3 4'} /><text x="34" y={y + 4} textAnchor="end" fill="var(--noc-text-muted)" className="font-mono text-[11px]">{value}</text></g>; })}
+            {latencyBuckets.map((bucket, index) => { const step = 420 / Math.max(1, latencyBuckets.length); const x = 48 + index * step; const height = 102 / maxOutcomeCount; const responseH = bucket.responseCount * height; const noResponseH = bucket.noResponseCount * height; const errorH = bucket.errorCount * height; const total = bucket.responseCount + bucket.noResponseCount + bucket.errorCount; return <g key={bucket.start} className="cursor-pointer" onMouseEnter={() => setHoveredOutcome(index)} onMouseLeave={() => setHoveredOutcome(null)}><rect x={x} y={124 - responseH} width={Math.max(4, step * 0.48)} height={responseH} fill="#00D68F" rx="2" /><rect x={x} y={124 - responseH - noResponseH} width={Math.max(4, step * 0.48)} height={noResponseH} fill="#FF453A" rx="2" /><rect x={x} y={124 - responseH - noResponseH - errorH} width={Math.max(4, step * 0.48)} height={errorH} fill="#F5A623" rx="2" />{!bucket.hasObservations && <line x1={x} y1="123" x2={x + Math.max(4, step * 0.48)} y2="123" stroke="var(--noc-text-muted)" strokeWidth="2" strokeDasharray="2 2" />}{(index === 0 || index === Math.floor(latencyBuckets.length / 2) || index === latencyBuckets.length - 1) && <text x={x + step * 0.24} y="144" textAnchor="middle" fill="var(--noc-text-muted)" className="font-mono text-[10px]">{bucket.label}</text>}{hoveredOutcome === index && <title>{bucket.label}: {total ? `${bucket.responseCount} response, ${bucket.noResponseCount} no response, ${bucket.errorCount} error` : 'No observation; unknown coverage'}</title>}</g>; })}
+          </svg>}
         </ChartCard>
       </div>
 
-      {/* Section 2 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-noc-border-subtle">
-        <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-noc-text">
-          Scan History &amp; Discovery Statistics
-        </h2>
-        <span className="text-[12px] text-noc-text-muted">Source: Subnet scan records</span>
-      </div>
-
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-noc-border-subtle"><h2 className="text-[17px] font-semibold tracking-[-0.01em] text-noc-text">Scan History &amp; Network Inventory</h2><span className="text-[12px] text-noc-text-muted">Scan records are retained up to 100; network membership is current</span></div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <ChartCard
-          title="Device Discovery & Scan Activity"
-          subtitle="Cumulative discovered hosts across scheduled sweeps"
-          actions={
-            hoveredDiscoveryIdx !== null && discoveryPolylinePoints[hoveredDiscoveryIdx] ? (
-              <span className="px-2.5 py-1 rounded-[6px] bg-noc-surface border border-noc-border font-mono text-[11.5px] tabular-nums text-noc-text">
-                {discoveryPolylinePoints[hoveredDiscoveryIdx].label}:{' '}
-                {discoveryPolylinePoints[hoveredDiscoveryIdx].value} hosts
-              </span>
-            ) : undefined
-          }
-        >
-          <svg viewBox="0 0 520 154" className="w-full h-[160px]" role="img" aria-label="Device discovery trend">
-            <defs>
-              <linearGradient id="anaDiscGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#00D68F" stopOpacity="0.25" />
-                <stop offset="100%" stopColor="#00D68F" stopOpacity="0.01" />
-              </linearGradient>
-            </defs>
-            <line x1="40" y1="22" x2="500" y2="22" stroke="var(--noc-border)" strokeWidth="1" strokeDasharray="3 4" />
-            <line x1="40" y1="124" x2="500" y2="124" stroke="var(--noc-border)" strokeWidth="1" />
-            <text x="34" y="26" textAnchor="end" fill="var(--noc-text-muted)" className="font-mono text-[11px]">150</text>
-            <text x="34" y="128" textAnchor="end" fill="var(--noc-text-muted)" className="font-mono text-[11px]">0</text>
-
-            <path
-              d={`${discoveryPolylinePoints.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')} L ${discoveryPolylinePoints[discoveryPolylinePoints.length - 1].x} 124 L ${discoveryPolylinePoints[0].x} 124 Z`}
-              fill="url(#anaDiscGrad)"
-            />
-            <polyline
-              fill="none"
-              stroke="#00D68F"
-              strokeWidth="2.4"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              points={discoveryPolylinePoints.map((p) => `${p.x},${p.y}`).join(' ')}
-            />
-            {discoveryPolylinePoints.map((p, idx) => (
-              <g key={p.label}>
-                <circle
-                  cx={p.x}
-                  cy={p.y}
-                  r={hoveredDiscoveryIdx === idx ? 5.5 : 3.5}
-                  fill={hoveredDiscoveryIdx === idx ? '#00D68F' : 'var(--noc-card)'}
-                  stroke="#00D68F"
-                  strokeWidth="2"
-                  className="cursor-pointer"
-                  onMouseEnter={() => setHoveredDiscoveryIdx(idx)}
-                  onMouseLeave={() => setHoveredDiscoveryIdx(null)}
-                />
-                <circle
-                  cx={p.x}
-                  cy={p.y}
-                  r="12"
-                  fill="transparent"
-                  className="cursor-pointer"
-                  onMouseEnter={() => setHoveredDiscoveryIdx(idx)}
-                  onMouseLeave={() => setHoveredDiscoveryIdx(null)}
-                />
-              </g>
-            ))}
-            <text x={discoveryPolylinePoints[0].x} y="144" fill="var(--noc-text-muted)" className="font-mono text-[11px]">
-              {discoveryPolylinePoints[0].label}
-            </text>
-            <text
-              x={discoveryPolylinePoints[Math.floor(discoveryPolylinePoints.length / 2)].x}
-              y="144"
-              textAnchor="middle"
-              fill="var(--noc-text-muted)"
-              className="font-mono text-[11px]"
-            >
-              {discoveryPolylinePoints[Math.floor(discoveryPolylinePoints.length / 2)].label}
-            </text>
-            <text
-              x={discoveryPolylinePoints[discoveryPolylinePoints.length - 1].x}
-              y="144"
-              textAnchor="end"
-              fill="var(--noc-text-muted)"
-              className="font-mono text-[11px]"
-            >
-              {discoveryPolylinePoints[discoveryPolylinePoints.length - 1].label}
-            </text>
-          </svg>
+        <ChartCard title="Scan Activity" subtitle={`Persisted scans created per time bucket (${range})`}>
+          {data.scans.length === 0 ? <div className="h-[160px] flex items-center justify-center text-sm text-noc-text-secondary">No retained scans were created in this range.</div> : <svg viewBox="0 0 520 154" className="w-full h-[160px]" role="img" aria-label="Persisted scan count by time bucket">
+            {[0, 0.5, 1].map((fraction) => { const y = 22 + fraction * 102; const value = Math.round(scanChart.max * (1 - fraction)); return <g key={fraction}><line x1="40" y1={y} x2="500" y2={y} stroke="var(--noc-border)" strokeWidth="1" strokeDasharray={fraction === 1 ? undefined : '3 4'} /><text x="34" y={y + 4} textAnchor="end" fill="var(--noc-text-muted)" className="font-mono text-[11px]">{value}</text></g>; })}
+            {scanChart.paths.map((path, index) => <path key={index} d={path} fill="none" stroke="#00D68F" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />)}
+            {scanChart.points.map((point) => <g key={point.start}><circle cx={point.x} cy={point.y} r={hoveredScan === point.index ? 5.5 : 3.5} fill="#00D68F" stroke="#00D68F" strokeWidth="2" onMouseEnter={() => setHoveredScan(point.index)} onMouseLeave={() => setHoveredScan(null)} /><circle cx={point.x} cy={point.y} r="12" fill="transparent" onMouseEnter={() => setHoveredScan(point.index)} onMouseLeave={() => setHoveredScan(null)} />{(point.index === 0 || point.index === Math.floor(scanBuckets.length / 2) || point.index === scanBuckets.length - 1) && <text x={point.x} y="144" textAnchor={point.index === 0 ? 'start' : point.index === scanBuckets.length - 1 ? 'end' : 'middle'} fill="var(--noc-text-muted)" className="font-mono text-[11px]">{point.label}</text>}{hoveredScan === point.index && <title>{point.label}: {point.value} scans</title>}</g>)}
+          </svg>}
         </ChartCard>
 
-        <ChartCard
-          title="Subnet Discovery Distribution"
-          subtitle="Discovered host share per managed CIDR range"
-          actions={
-            <button
-              type="button"
-              onClick={() => navigate('networks')}
-              className="text-[12.5px] font-medium text-noc-accent hover:text-noc-accent-hover inline-flex items-center gap-1 whitespace-nowrap"
-            >
-              <span>View Subnets</span>
-              <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} />
-            </button>
-          }
-        >
-          <div className="flex flex-col gap-3.5 pt-1">
-            {distributionRows.map((net) => (
-              <div key={net.id} className="flex items-center justify-between gap-3">
-                <div className="w-36 min-w-0">
-                  <div className="font-mono text-[12px] text-noc-text truncate">{net.cidr}</div>
-                  <div className="text-[11px] text-noc-text-muted truncate">{net.name}</div>
-                </div>
-                <div className="flex-1 h-2.5 rounded-full bg-noc-surface overflow-hidden">
-                  <div className={`h-full rounded-full ${net.barTone}`} style={{ width: `${net.pct}%` }} />
-                </div>
-                <span className="font-mono text-[12px] tabular-nums text-noc-text w-12 text-right">
-                  {net.discovered}
-                </span>
-              </div>
-            ))}
-          </div>
+        <ChartCard title="Configured Network Distribution" subtitle="Current inventory associations; a device may belong to multiple configured networks" actions={<button type="button" onClick={() => navigate('networks')} className="text-[12.5px] font-medium text-noc-accent hover:text-noc-accent-hover inline-flex items-center gap-1 whitespace-nowrap"><span>View Networks</span><ArrowRight className="w-3.5 h-3.5" strokeWidth={2} /></button>}>
+          <div className="flex flex-col gap-3.5 pt-1">{data.networks.length === 0 ? <EmptyState icon={<Server className="w-6 h-6" />} title="No configured networks" description="Network distribution is unavailable until networks are configured in Network Management." /> : <>
+            {data.networks.map((network) => { const maxCount = Math.max(1, ...data.networks.map((item) => item.device_count)); return <div key={network.network_id} className="flex items-center justify-between gap-3"><div className="w-36 min-w-0"><div className="font-mono text-[12px] text-noc-text truncate">{network.cidr}</div><div className="text-[11px] text-noc-text-muted truncate">{network.name}</div></div><div className="flex-1 h-2.5 rounded-full bg-noc-surface overflow-hidden"><div className="h-full rounded-full bg-noc-accent" style={{ width: `${network.device_count / maxCount * 100}%` }} /></div><span className="font-mono text-[12px] tabular-nums text-noc-text w-16 text-right">{network.device_count} devices</span></div>; })}
+            <div className="pt-2 border-t border-noc-border-subtle text-[12px] text-noc-text-secondary">Unassigned inventory devices: <span className="font-mono text-noc-text">{data.unassignedDevices}</span></div>
+          </>}</div>
         </ChartCard>
       </div>
-    </div>
-  );
+      <p className="text-[11.5px] leading-relaxed text-noc-text-muted">Availability uses persisted monitoring support intervals; missing observations and probe errors remain unknown. Monitoring history reflects retained records (30 days by default). Device inventory and network associations are current snapshots, not historical time-series data.</p>
+    </>}
+  </div>;
 }

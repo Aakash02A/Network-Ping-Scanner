@@ -2,18 +2,20 @@
 
 ## Project overview
 
-Network Ping Scanner is an open-source, beginner-friendly local network monitoring/scanning application. It aims to help users learn about network discovery and host availability. The agreed deployment direction is Docker-first local execution using Docker Compose, with a React + Vite frontend container and Python scanner/backend container. GHCR prebuilt images are intended for normal users. No mandatory login, registration, accounts, or cloud database.
+Network Ping Scanner is an open-source, beginner-friendly local network monitoring/scanning application. It aims to help users learn about network discovery and host availability. Scan only networks the user owns or has permission to inspect.
 
-The frontend UI is reported complete for 11 pages; source contains 12 page components/routes, and the remaining page is not identified in project notes. Backend Milestone 1 has a FastAPI health and bounded IPv4 ICMP scan API with in-memory jobs/results. The Scanner page's Milestone 2 API integration is implemented in source; runtime verification is environment-dependent, and the other pages remain unintegrated. The full application is not verified. Docker deployment is not implemented. Keep this status accurate in project documentation.
+The current source has 12 routed frontend pages. Ten use existing backend APIs: Dashboard, Scanner, Devices, Networks, Live Monitor, Availability, Scan History, Analytics, Reports, and supported Settings behavior. Alerts and Topology remain sample-data prototypes, and global search uses prototype device/network data. Read `docs/PROJECT-ROADMAP.md` and `docs/FRONTEND_API_MAPPING.md` for milestone scope, test evidence, and pending checks; do not infer complete functionality from a page or endpoint existing.
+
+The backend provides health, bounded IPv4 ICMP scan APIs, SQLite-backed scan history/results, device inventory, network profiles and associations, monitoring sessions/targets/observations, and availability calculations. Scan records are retained with a backend cap; monitoring observations follow configured retention. Active task handles are process-local. A running monitoring session interrupted by restart is marked failed and is not automatically resumed; saved observations remain. Docker deployment is not implemented. Keep these boundaries accurate in project documentation.
 
 ## Product and architecture guidance
 
-- Preserve the current frontend and document its mock/sample-data status. Do not describe its simulated scan UI as real scanning.
-- The immediate phase is local: use Vite for frontend development, implement/test the Python backend and APIs locally, integrate remaining pages incrementally, and test the complete app locally.
-- Docker is reserved for final deployment using Docker Desktop (Windows/macOS) or Docker Engine (Linux), then planned scripts to check Docker, pull GHCR images, and manage Compose. Scripts must not install Docker. `START.bat`, `STOP.bat`, `UPDATE.bat`, and equivalent `.sh` scripts are planned only until files exist.
-- The normal user flow must use prebuilt images; do not tell end users to build images or use `docker compose up --build`.
+- Describe each page according to its current source. The Scanner invokes real backend ICMP probes; Alerts and Topology are prototypes and must not be presented as real alerting or discovered topology.
+- Continue local development with Vite and the Python backend. Integrate or improve modules incrementally; do not imply the complete application has been verified.
+- The agreed future deployment direction is local Docker Compose using a frontend and scanner/backend container. Docker is reserved for final deployment using Docker Desktop (Windows/macOS) or Docker Engine (Linux), with planned scripts to check Docker, pull GHCR images, and manage Compose. Scripts must not install Docker. `START.bat`, `STOP.bat`, `UPDATE.bat`, and equivalent `.sh` scripts are planned only until files exist.
+- The normal end-user flow should use prebuilt images; do not tell end users to build images or use `docker compose up --build`.
 - Use only the frontend and scanner/backend containers unless an implemented need justifies another service. No MongoDB dependency.
-- Local persistent scan history is not implemented. SQLite or local storage may be considered if it becomes a requirement; do not claim persistence until verified in source.
+- Local persistent scan history is implemented in SQLite and bounded by backend retention (currently at most 100 scan jobs). Do not claim unlimited retention. Device/network/monitoring persistence and deletion semantics are documented in `docs/DATABASE_SCHEMA.md`.
 - Vercel is an optional frontend demo only. A hosted browser cannot perform unrestricted scans of a visitor's private LAN and is not equivalent to local Docker execution.
 - No multi-tenant auth or user-management architecture. Ordinary local app access has no mandatory authentication requirement.
 

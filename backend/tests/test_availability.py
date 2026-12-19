@@ -137,6 +137,27 @@ def test_availability_api_uses_a_persisted_monitoring_observation_and_reports_pa
         assert summary['availability_percentage'] == 100.0
         assert summary['coverage_percentage'] == 8.333
 
+        # Equivalent ISO timestamps with greater fractional precision must not
+        # lose a row at an inclusive SQLite text boundary.
+        exact_start = observed_at.isoformat(timespec='microseconds').replace('+00:00', '0+00:00')
+        endpoint = f'/api/monitoring/devices/{device["device_id"]}/observations'
+        canonical_observations = client.get(
+            endpoint,
+            params={'start_time': observation['observed_at'], 'end_time': end.isoformat(), 'limit': 100},
+        ).json()
+        precise_observations = client.get(
+            endpoint,
+            params={'start_time': exact_start, 'end_time': end.isoformat(), 'limit': 100},
+        ).json()
+        canonical_ids = [item['observation_id'] for item in canonical_observations['items']]
+        precise_ids = [item['observation_id'] for item in precise_observations['items']]
+        assert canonical_observations['total'] == len(canonical_ids)
+        assert observation['observation_id'] in canonical_ids
+        canonical_observation = next(item for item in canonical_observations['items'] if item['observation_id'] == observation['observation_id'])
+        assert canonical_observation['observed_at'] == observation['observed_at']
+        assert precise_ids == canonical_ids
+        assert precise_observations['total'] == canonical_observations['total']
+
         with sqlite3.connect(path) as db:
             persisted = db.execute(
                 'SELECT outcome,response_time_ms,observed_at FROM monitoring_observations WHERE observation_id=?',

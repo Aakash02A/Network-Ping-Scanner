@@ -4,7 +4,6 @@ import type {
   DeviceRecord,
   MonitoringEvent,
   NocSettings,
-  ReportRecord,
   SavedNetwork,
   ScanHostResult,
   ScanRecord,
@@ -489,57 +488,6 @@ export const INITIAL_AVAILABILITY_ROWS: AvailabilityDeviceRow[] = [
     availabilityPct: '95.2%',
     tone: 'warning',
     lastChecked: '16:12:45',
-  },
-];
-
-export const INITIAL_REPORTS: ReportRecord[] = [
-  {
-    id: 'rep-1',
-    name: 'Office Core Discovery',
-    type: 'Discovery',
-    network: '192.168.1.0/24',
-    generatedAt: 'Today 16:05',
-    status: 'Ready',
-    hostsSummary: '48 / 254',
-    avgRtt: '11.4 ms',
-    availability: '98.4%',
-    rows: [
-      { ip: '192.168.1.1', hostname: 'gateway.corp.local', avgLatency: '1.8 ms', tone: 'normal' },
-      { ip: '192.168.1.14', hostname: 'nas-storage-01.local', avgLatency: '4.2 ms', tone: 'normal' },
-      { ip: '192.168.1.88', hostname: 'ap-lobby-03.local', avgLatency: '42.5 ms', tone: 'warning' },
-    ],
-  },
-  {
-    id: 'rep-2',
-    name: 'Weekly Availability Audit',
-    type: 'Availability',
-    network: 'All Subnets',
-    generatedAt: 'Today 14:00',
-    status: 'Ready',
-    hostsSummary: '134 / 142',
-    avgRtt: '13.2 ms',
-    availability: '98.7%',
-    rows: [
-      { ip: '192.168.1.1', hostname: 'gateway.corp.local', avgLatency: '1.8 ms', tone: 'normal' },
-      { ip: '10.0.10.22', hostname: 'build-runner-02.lab', avgLatency: '6.4 ms', tone: 'normal' },
-      { ip: '172.16.4.12', hostname: 'guest-ap-east.local', avgLatency: '37.8 ms', tone: 'warning' },
-    ],
-  },
-  {
-    id: 'rep-3',
-    name: 'Server Lab Inventory',
-    type: 'Inventory',
-    network: '10.0.10.0/24',
-    generatedAt: 'Yesterday',
-    status: 'Ready',
-    hostsSummary: '62 / 254',
-    avgRtt: '5.5 ms',
-    availability: '99.8%',
-    rows: [
-      { ip: '10.0.10.10', hostname: 'proxmox-node-01.lab', avgLatency: '2.1 ms', tone: 'normal' },
-      { ip: '10.0.10.22', hostname: 'build-runner-02.lab', avgLatency: '6.4 ms', tone: 'normal' },
-      { ip: '10.0.10.45', hostname: 'nas-backup.lab', avgLatency: '5.0 ms', tone: 'normal' },
-    ],
   },
 ];
 

@@ -122,8 +122,13 @@ class MonitoringRepository:
         clauses=[]; params=[]
         for col,val in [('session_id',session_id),('device_id',device_id),('outcome',outcome)]:
             if val is not None: clauses.append(f"{col}=?"); params.append(val)
-        if start_time: clauses.append("observed_at>=?"); params.append(start_time)
-        if end_time: clauses.append("observed_at<=?"); params.append(end_time)
+        def normalize_bound(value):
+            parsed=datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed=parsed.replace(tzinfo=timezone.utc)
+            return parsed.astimezone(timezone.utc).isoformat(timespec="microseconds")
+        if start_time: clauses.append("observed_at>=?"); params.append(normalize_bound(start_time))
+        if end_time: clauses.append("observed_at<=?"); params.append(normalize_bound(end_time))
         where=' WHERE '+ ' AND '.join(clauses) if clauses else ''
         with self._connect() as db:
             total=db.execute("SELECT COUNT(*) FROM monitoring_observations"+where,params).fetchone()[0]

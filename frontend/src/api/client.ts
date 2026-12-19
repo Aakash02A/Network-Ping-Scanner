@@ -1,3 +1,5 @@
+import { normalizeBackendUrl, resolveApiBaseUrl } from '../pages/settingsData.mjs';
+
 export interface ApiErrorBody {
   error?: { code?: string; message?: string };
 }
@@ -10,16 +12,29 @@ export class ApiRequestError extends Error {
 }
 
 export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
+let runtimeApiBaseUrl: string | null = null;
+
+export function configureApiBaseUrl(value: string): boolean {
+  const normalized = normalizeBackendUrl(value);
+  if (!normalized) return false;
+  runtimeApiBaseUrl = normalized;
+  return true;
+}
+
+function currentApiBaseUrl(): string {
+  return runtimeApiBaseUrl ?? resolveApiBaseUrl(API_BASE_URL);
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const baseUrl = currentApiBaseUrl();
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}/api${path}`, {
+    response = await fetch(`${baseUrl}/api${path}`, {
       ...init,
       headers: { ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers },
     });
   } catch {
-    throw new ApiRequestError(`Could not connect to the scanner backend at ${API_BASE_URL}.`);
+    throw new ApiRequestError(`Could not connect to the scanner backend at ${baseUrl}.`);
   }
   if (!response.ok) {
     let message = `Scanner API request failed (HTTP ${response.status}).`;
@@ -182,6 +197,8 @@ export const scannerApi = {
   setMonitoringTarget: (id:string,targetId:string,enabled:boolean) => request<{items:MonitoringTarget[]}>(`/monitoring/sessions/${encodeURIComponent(id)}/targets/${encodeURIComponent(targetId)}`,{method:'PATCH',body:JSON.stringify({enabled})}),
   deleteMonitoringTarget: (id:string,targetId:string) => request<void>(`/monitoring/sessions/${encodeURIComponent(id)}/targets/${encodeURIComponent(targetId)}`,{method:'DELETE'}),
   monitoringObservations: (id:string,limit=50) => request<MonitoringObservationList>(`/monitoring/sessions/${encodeURIComponent(id)}/observations?limit=${limit}`),
+  listMonitoringObservations: (params: { start_time?: string; end_time?: string; limit?: number; offset?: number } = {}) =>
+    request<MonitoringObservationList>(`/monitoring/observations${queryString(params)}`),
   monitoringStatus: () => request<MonitoringStatusResponse>('/monitoring/status'),
   deviceAvailability: (deviceId: string, period: '24h' | '7d' | '30d' | 'custom', range?: { start_time: string; end_time: string }) =>
     request<AvailabilitySummary>(`/monitoring/devices/${encodeURIComponent(deviceId)}/availability${queryString({ period, ...(period === 'custom' ? range : {}) })}`),

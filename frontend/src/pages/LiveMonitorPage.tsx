@@ -3,11 +3,12 @@ import { Activity, Play, Square, WifiOff } from 'lucide-react';
 import { ChartCard, DataTableContainer, EmptyState, ErrorState, MetricCard, PageHeader } from '../components/ui';
 import { useNoc } from '../context/NocContext';
 import { ApiRequestError, scannerApi, type InventoryDevice, type MonitoringObservation, type MonitoringSession, type MonitoringTarget } from '../api/client';
+import { monitoringSessionDefaults } from './settingsData.mjs';
 
 const fmt=(value:string|null|undefined)=>value?new Date(value).toLocaleString():'Never';
 
 export function LiveMonitorPage() {
-  const { setSelectedDeviceIp, navigate }=useNoc();
+  const { setSelectedDeviceIp, navigate, settings }=useNoc();
   const [sessions,setSessions]=useState<MonitoringSession[]>([]);
   const [sessionId,setSessionId]=useState('');
   const [targets,setTargets]=useState<MonitoringTarget[]>([]);
@@ -16,7 +17,7 @@ export function LiveMonitorPage() {
   const [devices,setDevices]=useState<InventoryDevice[]>([]);
   const [selectedDevice,setSelectedDevice]=useState('');
   const [name,setName]=useState('Live Monitor');
-  const [interval,setInterval]=useState(30);
+  const [interval,setInterval]=useState(settings.pingIntervalSec);
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -76,7 +77,7 @@ export function LiveMonitorPage() {
     } finally {setBusy(false);}
   };
   const create=async()=>{
-    await act(()=>scannerApi.createMonitoringSession({name:name.trim()||'Live Monitor',interval_seconds:interval,timeout_ms:2000,concurrency:8}));
+    await act(()=>scannerApi.createMonitoringSession({name:name.trim()||'Live Monitor',...monitoringSessionDefaults({...settings,pingIntervalSec:interval})}));
   };
   const latestByTarget=useMemo(()=>{
     const map=new Map<string,MonitoringObservation>();
@@ -98,11 +99,11 @@ export function LiveMonitorPage() {
     <section className="noc-card p-5 flex flex-wrap items-end gap-4">
       <label className="flex flex-col gap-1.5 min-w-[220px]"><span className="text-[12.5px] font-medium">Monitoring session</span><select aria-label="Monitoring session" disabled={busy} value={sessionId} onChange={e=>{const id=e.target.value;setSessionId(id);setTargets([]);setObservations([]);setLatestObservations([]);setLoading(true);void refresh(id);}} className="noc-input h-9 px-3"><option value="">Select a session</option>{sessions.map(s=><option key={s.session_id} value={s.session_id}>{s.name} · {s.status}</option>)}</select></label>
       <label className="flex flex-col gap-1.5"><span className="text-[12.5px] font-medium">New session name</span><input value={name} onChange={e=>setName(e.target.value)} className="noc-input h-9 px-3" maxLength={120}/></label>
-      <label className="flex flex-col gap-1.5"><span className="text-[12.5px] font-medium">Interval</span><select value={interval} onChange={e=>setInterval(Number(e.target.value))} className="noc-input h-9 px-3">{[5,15,30,60,300].map(x=><option key={x} value={x}>{x}s</option>)}</select></label>
-      <button disabled={!connected||busy} onClick={()=>void create()} className="h-9 px-4 rounded bg-noc-accent text-white disabled:opacity-50">Create session</button>
+      <label className="flex flex-col gap-1.5"><span className="text-[12.5px] font-medium">Interval (seconds)</span><input type="number" min={5} max={300} value={interval} onChange={e=>setInterval(Number(e.target.value))} className="noc-input h-9 px-3" /></label>
+      <button disabled={!connected||busy||!Number.isInteger(interval)||interval<5||interval>300} onClick={()=>void create()} className="h-9 px-4 rounded bg-noc-accent text-white disabled:opacity-50">Create session</button>
       <button disabled={!selected||selected.status==='running'||busy} onClick={()=>void act(()=>scannerApi.startMonitoring(sessionId))} className="h-9 px-4 rounded bg-noc-accent text-white disabled:opacity-50 inline-flex items-center gap-2"><Play className="w-4 h-4"/>Start</button>
       <button disabled={!selected||selected.status!=='running'||busy} onClick={()=>void act(()=>scannerApi.stopMonitoring(sessionId))} className="h-9 px-4 rounded border border-noc-border disabled:opacity-50 inline-flex items-center gap-2"><Square className="w-4 h-4"/>Stop</button>
-      <span className="text-[12px] text-noc-text-secondary">{selected?`Session ${selected.status} · ${selected.interval_seconds}s interval`: 'Create or select a session'}</span>
+      <span className="text-[12px] text-noc-text-secondary">{selected?`Session ${selected.status} · ${selected.interval_seconds}s interval`: `New sessions use Settings timeout ${settings.defaultTimeoutMs} ms and concurrency ${settings.defaultConcurrency}. Settings apply only to new sessions.`}</span>
     </section>
     {selected&&<section className="noc-card p-4 flex flex-wrap items-end gap-3">
       <label className="flex flex-col gap-1.5 min-w-[260px]"><span className="text-[12px] font-medium">Inventory device</span><select value={selectedDevice} onChange={e=>setSelectedDevice(e.target.value)} className="noc-input h-9 px-3"><option value="">Select a device</option>{devices.map(d=><option key={d.device_id} value={d.device_id}>{d.ip_address}{d.name?` · ${d.name}`:''}</option>)}</select></label>

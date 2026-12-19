@@ -1,11 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { API_BASE_URL } from '../api/client';
 import {
   DEFAULT_SETTINGS,
   INITIAL_ALERTS,
   INITIAL_DEVICES,
   INITIAL_MONITORING_EVENTS,
   INITIAL_NETWORKS,
-  INITIAL_REPORTS,
   INITIAL_SCAN_HISTORY,
 } from '../data/mockData';
 import type {
@@ -14,7 +14,6 @@ import type {
   DeviceRecord,
   MonitoringEvent,
   NocSettings,
-  ReportRecord,
   RouteId,
   SavedNetwork,
   ScanRecord,
@@ -43,7 +42,6 @@ interface NocContextValue {
   setGlobalSearch: (val: string) => void;
   backendStatus: BackendStatus;
   setBackendStatus: (status: BackendStatus) => void;
-  cycleBackendStatus: () => void;
 
   devices: DeviceRecord[];
   selectedDeviceIp: string;
@@ -68,9 +66,6 @@ interface NocContextValue {
   monitoringEvents: MonitoringEvent[];
   addMonitoringEvent: (evt: MonitoringEvent) => void;
 
-  reports: ReportRecord[];
-  addReport: (report: ReportRecord) => void;
-
   settings: NocSettings;
   updateSettings: (next: NocSettings) => void;
   resetAllData: () => void;
@@ -90,7 +85,6 @@ interface StoredState {
   networks?: SavedNetwork[];
   scanHistory?: ScanRecord[];
   alerts?: AlertRecord[];
-  reports?: ReportRecord[];
   settings?: NocSettings;
 }
 
@@ -125,8 +119,8 @@ export function NocProvider({ children }: { children: React.ReactNode }) {
   );
   const [alerts, setAlerts] = useState<AlertRecord[]>(initialStored.alerts ?? INITIAL_ALERTS);
   const [monitoringEvents, setMonitoringEvents] = useState<MonitoringEvent[]>(INITIAL_MONITORING_EVENTS);
-  const [reports, setReports] = useState<ReportRecord[]>(initialStored.reports ?? INITIAL_REPORTS);
-  const [settings, setSettings] = useState<NocSettings>(initialStored.settings ?? DEFAULT_SETTINGS);
+  const defaultSettings = useMemo(() => ({ ...DEFAULT_SETTINGS, backendUrl: API_BASE_URL }), []);
+  const [settings, setSettings] = useState<NocSettings>(initialStored.settings ?? defaultSettings);
   const [toasts, setToasts] = useState<NocToast[]>([]);
 
   useEffect(() => {
@@ -141,14 +135,13 @@ export function NocProvider({ children }: { children: React.ReactNode }) {
         networks,
         scanHistory,
         alerts,
-        reports,
         settings,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // ignore storage quota errors
     }
-  }, [theme, sidebarCollapsed, networks, scanHistory, alerts, reports, settings]);
+  }, [theme, sidebarCollapsed, networks, scanHistory, alerts, settings]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -178,11 +171,6 @@ export function NocProvider({ children }: { children: React.ReactNode }) {
   const toggleSidebar = useCallback(() => {
     setSidebarCollapsed((prev) => !prev);
   }, []);
-
-  const cycleBackendStatus = () => {
-    const order: BackendStatus[] = ['connected', 'connecting', 'disconnected', 'error'];
-    setBackendStatus((prev) => order[(order.indexOf(prev) + 1) % order.length]);
-  };
 
   const addOrUpdateNetwork = (
     network: Omit<SavedNetwork, 'id' | 'discovered' | 'lastScan'> & { id?: string }
@@ -244,22 +232,24 @@ export function NocProvider({ children }: { children: React.ReactNode }) {
     setMonitoringEvents((prev) => [evt, ...prev].slice(0, 12));
   };
 
-  const addReport = (report: ReportRecord) => {
-    setReports((prev) => [report, ...prev]);
-  };
-
   const updateSettings = (next: NocSettings) => {
     setSettings(next);
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const existing = raw ? JSON.parse(raw) as StoredState : {};
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...existing, settings: next }));
+    } catch {
+      // The regular persistence effect will retry after state changes.
+    }
   };
 
   const resetAllData = () => {
     setNetworks(INITIAL_NETWORKS);
     setScanHistory(INITIAL_SCAN_HISTORY);
     setAlerts(INITIAL_ALERTS);
-    setReports(INITIAL_REPORTS);
-    setSettings(DEFAULT_SETTINGS);
+    setSettings(defaultSettings);
     setSelectedDeviceIp('192.168.1.14');
-    setBackendStatus('connected');
+    setBackendStatus('disconnected');
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch {
@@ -288,7 +278,6 @@ export function NocProvider({ children }: { children: React.ReactNode }) {
         setGlobalSearch,
         backendStatus,
         setBackendStatus,
-        cycleBackendStatus,
         devices,
         selectedDeviceIp,
         setSelectedDeviceIp,
@@ -306,8 +295,6 @@ export function NocProvider({ children }: { children: React.ReactNode }) {
         resolveAlert,
         monitoringEvents,
         addMonitoringEvent,
-        reports,
-        addReport,
         settings,
         updateSettings,
         resetAllData,
