@@ -1,3 +1,5 @@
+import { loadDashboardAlerts } from './alertData.mjs';
+
 const PAGE_SIZE = 100;
 const DEVICE_BATCH_SIZE = 8;
 const TREND_POINTS = 7;
@@ -71,9 +73,12 @@ export async function loadDashboardData(api, range, now = new Date()) {
   if (!duration) throw new Error(`Unsupported dashboard trend range: ${range}`);
   const end = now;
   const start = new Date(end.getTime() - duration);
-  const [inventory, networks, scans, monitoring, health] = await Promise.all([
+  const [inventory, networks, scans, monitoring, health, alertResult] = await Promise.all([
     listAllDevices(api), api.listNetworks(), api.listScans({ limit: 5, offset: 0 }),
     api.monitoringStatus(), api.health(),
+    loadDashboardAlerts(api).then((data) => ({ data })).catch((error) => ({
+      error: error instanceof Error ? error.message : 'Alert data could not be loaded.',
+    })),
   ]);
 
   const availabilitySummaries = [];
@@ -87,6 +92,7 @@ export async function loadDashboardData(api, range, now = new Date()) {
     networks,
     scans: scans.items,
     activeSessionCount: monitoring.active_sessions.length,
+    alerts: alertResult.data ?? { summary: null, items: [], error: alertResult.error },
     health,
     availability: summarizeAvailability(availabilitySummaries),
     trends: buildTrendSeries(observations, range, now),

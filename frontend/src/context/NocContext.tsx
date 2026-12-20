@@ -2,14 +2,12 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { API_BASE_URL } from '../api/client';
 import {
   DEFAULT_SETTINGS,
-  INITIAL_ALERTS,
   INITIAL_DEVICES,
   INITIAL_MONITORING_EVENTS,
   INITIAL_NETWORKS,
   INITIAL_SCAN_HISTORY,
 } from '../data/mockData';
 import type {
-  AlertRecord,
   BackendStatus,
   DeviceRecord,
   MonitoringEvent,
@@ -40,6 +38,12 @@ interface NocContextValue {
   setMobileNavOpen: React.Dispatch<React.SetStateAction<boolean>>;
   globalSearch: string;
   setGlobalSearch: (val: string) => void;
+  deviceSearchQuery: string;
+  setDeviceSearchQuery: (val: string) => void;
+  networkSearchQuery: string;
+  setNetworkSearchQuery: (val: string) => void;
+  selectedNetworkId: string;
+  setSelectedNetworkId: (id: string) => void;
   backendStatus: BackendStatus;
   setBackendStatus: (status: BackendStatus) => void;
 
@@ -57,11 +61,6 @@ interface NocContextValue {
 
   scanHistory: ScanRecord[];
   addScanRecord: (record: ScanRecord) => void;
-
-  alerts: AlertRecord[];
-  unreadAlertsCount: number;
-  acknowledgeAlert: (id: string) => void;
-  resolveAlert: (id: string) => void;
 
   monitoringEvents: MonitoringEvent[];
   addMonitoringEvent: (evt: MonitoringEvent) => void;
@@ -84,7 +83,6 @@ interface StoredState {
   sidebarCollapsed?: boolean;
   networks?: SavedNetwork[];
   scanHistory?: ScanRecord[];
-  alerts?: AlertRecord[];
   settings?: NocSettings;
 }
 
@@ -107,6 +105,9 @@ export function NocProvider({ children }: { children: React.ReactNode }) {
   );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
+  const [deviceSearchQuery, setDeviceSearchQuery] = useState('');
+  const [networkSearchQuery, setNetworkSearchQuery] = useState('');
+  const [selectedNetworkId, setSelectedNetworkId] = useState('');
   const [backendStatus, setBackendStatus] = useState<BackendStatus>('disconnected');
 
   const [devices] = useState<DeviceRecord[]>(INITIAL_DEVICES);
@@ -117,7 +118,6 @@ export function NocProvider({ children }: { children: React.ReactNode }) {
   const [scanHistory, setScanHistory] = useState<ScanRecord[]>(
     initialStored.scanHistory ?? INITIAL_SCAN_HISTORY
   );
-  const [alerts, setAlerts] = useState<AlertRecord[]>(initialStored.alerts ?? INITIAL_ALERTS);
   const [monitoringEvents, setMonitoringEvents] = useState<MonitoringEvent[]>(INITIAL_MONITORING_EVENTS);
   const defaultSettings = useMemo(() => ({ ...DEFAULT_SETTINGS, backendUrl: API_BASE_URL }), []);
   const [settings, setSettings] = useState<NocSettings>(initialStored.settings ?? defaultSettings);
@@ -134,14 +134,13 @@ export function NocProvider({ children }: { children: React.ReactNode }) {
         sidebarCollapsed,
         networks,
         scanHistory,
-        alerts,
         settings,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // ignore storage quota errors
     }
-  }, [theme, sidebarCollapsed, networks, scanHistory, alerts, settings]);
+  }, [theme, sidebarCollapsed, networks, scanHistory, settings]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -218,16 +217,6 @@ export function NocProvider({ children }: { children: React.ReactNode }) {
     setScanHistory((prev) => [record, ...prev]);
   };
 
-  const acknowledgeAlert = (id: string) => {
-    setAlerts((prev) =>
-      prev.map((a) => (a.id === id && a.status === 'Open' ? { ...a, status: 'Acknowledged' } : a))
-    );
-  };
-
-  const resolveAlert = (id: string) => {
-    setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, status: 'Resolved' } : a)));
-  };
-
   const addMonitoringEvent = (evt: MonitoringEvent) => {
     setMonitoringEvents((prev) => [evt, ...prev].slice(0, 12));
   };
@@ -246,7 +235,6 @@ export function NocProvider({ children }: { children: React.ReactNode }) {
   const resetAllData = () => {
     setNetworks(INITIAL_NETWORKS);
     setScanHistory(INITIAL_SCAN_HISTORY);
-    setAlerts(INITIAL_ALERTS);
     setSettings(defaultSettings);
     setSelectedDeviceIp('192.168.1.14');
     setBackendStatus('disconnected');
@@ -256,11 +244,6 @@ export function NocProvider({ children }: { children: React.ReactNode }) {
       // ignore
     }
   };
-
-  const unreadAlertsCount = useMemo(
-    () => alerts.filter((a) => a.status !== 'Resolved').length,
-    [alerts]
-  );
 
   return (
     <NocContext.Provider
@@ -276,6 +259,12 @@ export function NocProvider({ children }: { children: React.ReactNode }) {
         setMobileNavOpen,
         globalSearch,
         setGlobalSearch,
+        deviceSearchQuery,
+        setDeviceSearchQuery,
+        networkSearchQuery,
+        setNetworkSearchQuery,
+        selectedNetworkId,
+        setSelectedNetworkId,
         backendStatus,
         setBackendStatus,
         devices,
@@ -289,10 +278,6 @@ export function NocProvider({ children }: { children: React.ReactNode }) {
         launchScanForTarget,
         scanHistory,
         addScanRecord,
-        alerts,
-        unreadAlertsCount,
-        acknowledgeAlert,
-        resolveAlert,
         monitoringEvents,
         addMonitoringEvent,
         settings,

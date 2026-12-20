@@ -40,6 +40,28 @@ For `period=custom`, provide both `start_time` and `end_time` as ISO-8601 timest
 
 Method: each persisted observation supports at most the monitoring session's configured interval beginning at its timestamp, clipped at that target's next observation in the same session and at the requested range edges. Only `response` and `no_response` contribute known time. `error` overrides overlapping older support as unknown; uncovered gaps are unknown. Overlapping sessions never double-count time: the most recently observed supported outcome is used. No observation means unknown, not downtime. No historical rows or assumed monitoring periods are created. Retention can remove old observations, so calculations describe retained evidence only. See [availability methodology and SQLite details](../docs/DATABASE_SCHEMA.md#availability-calculation).
 
+### Alerts (implemented backend behavior)
+
+New local alert incidents are generated only from persisted monitoring observations and are scoped to one monitoring session target:
+
+- Three consecutive `no_response` observations create one Critical host-unreachable incident. Its wording reports missed ICMP replies; it does not prove the host is offline.
+- A later `response` resolves the same incident, including an acknowledged incident, and records the recovery observation, time, and `recovered` reason. The original incident row remains in history.
+- `error` and every other non-`no_response` observation break a pending failure streak. Missing observations, insufficient coverage, and stopped/interrupted sessions do not create incidents or imply recovery. Gaps beyond the configured interval plus timeout and scheduler tolerance break a pending streak.
+- Acknowledgement and manual resolution persist. Manual resolution records the `operator` reason. A later separate three-failure streak can create a new incident after the prior incident is resolved.
+- Observation insertion and alert evaluation use the same SQLite transaction. A failed alert write rolls back the observation insert; duplicate-cycle inserts are ignored. The triggering-observation key prevents a replay from generating a duplicate incident.
+
+There are no new high-latency alerts, Settings threshold control, email, push, or external notifications. Existing high-latency/recovery rows from schema version 1 remain available as historical records and are not regenerated. Alert schema version 2 is initialized additively, migrates the prior `Open` value to `Active`, and preserves existing alert records and references. Alert history is not removed by monitoring-observation retention. See [alert tables and API behavior](../docs/DATABASE_SCHEMA.md#alerts).
+
+API:
+
+- `GET /api/alerts` accepts `search`, `severity` (`Critical|Warning|Info`), `status` (`Active|Acknowledged|Resolved`; legacy `Open` filter is accepted as an alias), alert `type` (rule code), `session_id`, inclusive `start_time`/`end_time` ISO-8601 bounds, and `limit`/`offset` (1–100 and nonnegative). The response includes filtered `items`/`total` plus overall `counts`; `counts.open` remains as a compatibility alias for `counts.active`.
+- `GET /api/alerts/{alert_id}` returns one persisted alert or HTTP 404.
+- `GET /api/alerts/summary` returns overall retained event counts.
+- `POST /api/alerts/{alert_id}/acknowledge` changes an actionable incident to acknowledged; resolved rows return HTTP 409.
+- `POST /api/alerts/{alert_id}/resolve` records operator resolution.
+
+Unknown alert IDs return HTTP 404 and malformed or reversed time ranges return HTTP 422. Deleting a device, monitoring target/session, or observation keeps the alert snapshot and nulls the relevant reference.
+
 If script activation is restricted by local PowerShell policy, use the interpreter directly:
 
 ```powershell
@@ -162,9 +184,11 @@ python -m pytest -q
 
 Tests mock the subprocess boundary and use temporary SQLite files, so the automated suite does not require network access or modify the configured user database. They cover scan target parsing and limits, API lifecycle and errors, SQLite initialization/restart, inventory CRUD, scan-to-inventory association and idempotency, search/filter/sort/pagination, and scanner response/no-response/error handling.
 
+**P2-06 verification (2026-12-19):** The backend virtual-environment pytest command passed 57 tests. The suite emitted one existing Starlette deprecation warning about using httpx with starlette.testclient. Tests use isolated temporary SQLite files and mocked probe adapters. The rendered integration also verified persisted alert acknowledgement/recovery across frontend refresh and backend restarts; no real ICMP probe was run in that integration pass. See the project roadmap for frontend, browser, SQLite integrity, and Docker verification boundaries.
+
 ## Limitations
 
-- Scanning is IPv4 ICMP only; no IPv6, TCP, ARP/MAC discovery, PTR lookup, recurring monitoring, or alerts are implemented. The inventory does not invent hostnames, MAC/vendor identity, device types, or topology.
+- Scanning is IPv4 ICMP only; no IPv6, TCP, ARP/MAC discovery, or PTR lookup are implemented. Monitoring does not resume automatically after process restart. Alerts use the limited local rules above and have no external notification or configurable threshold. The inventory does not invent hostnames, MAC/vendor identity, device types, or physical topology.
 - At most 100 jobs are retained by the repository; the oldest terminal record and associated results are deleted when that cap is reached. Active jobs are not evicted.
 - A subprocess `ping` is platform/locale dependent. Windows is the intended initial platform; Linux/macOS branches require independent validation. ICMP permissions and routing can differ by OS and environment.
 - The service is intended for local trusted use. Do not expose it to an untrusted LAN or the public internet. Scan only networks you own or have permission to inspect.

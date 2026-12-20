@@ -9,8 +9,9 @@ logger = logging.getLogger(__name__)
 
 
 class MonitoringService:
-    def __init__(self, repository, probe, config):
+    def __init__(self, repository, probe, config, alert_service=None):
         self.repository, self.probe, self.config = repository, probe, config
+        self.alert_service = alert_service
         self.tasks: dict[str, asyncio.Task] = {}
         self._semaphore = asyncio.Semaphore(config.max_concurrency)
 
@@ -66,7 +67,28 @@ class MonitoringService:
                         from app.models.scan import ProbeOutcome, ProbeResult
                         from datetime import datetime, timezone
                         result=ProbeResult(ip=target['ip_address'],outcome=ProbeOutcome.ERROR,response_time_ms=None,timestamp=datetime.now(timezone.utc),error_code='probe_execution_error')
-                    self.repository.record(sid,target,cycle,result)
+                    def process_alert(connection, observation):
+                        if self.alert_service is not None:
+                            self.alert_service.process_observation(
+                                sid,
+                                target['target_id'],
+                                observation_id=observation['observation_id'],
+                                connection=connection,
+                            )
+                    try:
+                        self.repository.record(
+                            sid,
+                            target,
+                            cycle,
+                            result,
+                            on_persist=process_alert if self.alert_service is not None else None,
+                        )
+                    except Exception:
+                        # Observation and alert writes share a transaction. If alert
+                        # evaluation fails, neither is committed; monitoring can retry
+                        # on its next cycle without storing an inconsistent partial event.
+                        logger.exception("Unable to atomically persist monitoring observation and alert for %s",
+                                         target['ip_address'])
                 await asyncio.gather(*(one(t) for t in targets))
                 self.repository.prune(self.config.monitoring_retention_days)
                 await asyncio.sleep(session['interval_seconds'])

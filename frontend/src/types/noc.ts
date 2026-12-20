@@ -77,21 +77,7 @@ export interface ScanRecord {
 }
 
 export type AlertSeverity = 'Critical' | 'Warning' | 'Info';
-export type AlertStatus = 'Open' | 'Acknowledged' | 'Resolved';
-
-export interface AlertRecord {
-  id: string;
-  code: string;
-  severity: AlertSeverity;
-  description: string;
-  device: string;
-  ip: string;
-  timestamp: string;
-  relativeTime: string;
-  status: AlertStatus;
-  triggerRule: string;
-  note: string;
-}
+export type AlertStatus = 'Active' | 'Acknowledged' | 'Resolved';
 
 export interface MonitoringEvent {
   id: string;

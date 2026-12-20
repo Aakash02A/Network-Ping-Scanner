@@ -7,12 +7,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import devices, health, networks, scans, monitoring
+from app.api.routes import alerts, devices, health, networks, scans, monitoring
 from app.core.config import settings
 from app.repositories.scan_repository import ScanRepository
 from app.services.scan_service import ScanService
 from app.repositories.monitoring_repository import MonitoringRepository
+from app.repositories.alert_repository import AlertRepository
 from app.services.monitoring_service import MonitoringService
+from app.services.alert_service import AlertService
 
 
 @asynccontextmanager
@@ -21,6 +23,7 @@ async def lifespan(app: FastAPI):
     service.repository.initialize()
     service.inventory_repository.initialize()
     app.state.monitoring_service.initialize()
+    app.state.alert_repository.initialize()
     yield
     await app.state.monitoring_service.shutdown()
     terminal = {"completed", "partial", "failed", "cancelled"}
@@ -37,11 +40,18 @@ def create_app(scan_service: ScanService | None = None, monitoring_service: Moni
         lifespan=lifespan,
     )
     app.state.scan_service = scan_service or ScanService(ScanRepository(settings.database_path))
+    database_path = app.state.scan_service.repository.database_path
+    monitoring_repository = monitoring_service.repository if monitoring_service else MonitoringRepository(database_path)
+    app.state.alert_repository = AlertRepository(monitoring_repository.database_path)
+    app.state.alert_service = AlertService(monitoring_repository, app.state.alert_repository)
     app.state.monitoring_service = monitoring_service or MonitoringService(
-        MonitoringRepository(app.state.scan_service.repository.database_path),
+        monitoring_repository,
         app.state.scan_service.probe,
         app.state.scan_service.config,
+        app.state.alert_service,
     )
+    if monitoring_service is not None:
+        monitoring_service.alert_service = app.state.alert_service
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.cors_origins),
@@ -54,6 +64,7 @@ def create_app(scan_service: ScanService | None = None, monitoring_service: Moni
     app.include_router(devices.router, prefix="/api")
     app.include_router(networks.router, prefix="/api")
     app.include_router(monitoring.router, prefix="/api")
+    app.include_router(alerts.router, prefix="/api")
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:

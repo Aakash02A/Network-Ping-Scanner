@@ -154,6 +154,21 @@ export interface AvailabilityBucket {
   availability_percentage: number | null; coverage_percentage: number;
 }
 export interface AvailabilityHistory extends AvailabilitySummary { bucket_seconds: number; items: AvailabilityBucket[] }
+export type AlertSeverity = 'Critical' | 'Warning' | 'Info';
+export type AlertStatus = 'Active' | 'Acknowledged' | 'Resolved';
+export type AlertType = 'host_unreachable' | 'high_latency' | 'host_recovered' | 'latency_recovered';
+export interface AlertEvent {
+  alert_id: string; related_alert_id: string | null; trigger_observation_id: number | null; recovery_observation_id: number | null;
+  session_id: string | null; target_id: string | null; device_id: string | null; ip_address: string;
+  device_name: string; session_name: string; rule_code: AlertType;
+  event_type: 'incident' | 'recovery'; severity: AlertSeverity; status: AlertStatus; description: string; trigger_rule: string;
+  trigger_value_ms: number | null; triggered_at: string; acknowledged_at: string | null; resolved_at: string | null;
+  resolution_reason: string | null; created_at: string;
+}
+export interface AlertSummary {
+  total: number; active: number; open: number; acknowledged: number; resolved: number; critical: number; warning: number; info: number;
+}
+export interface AlertListResponse { items: AlertEvent[]; total: number; limit: number; offset: number; counts: AlertSummary }
 
 function queryString(params: Record<string, string | number | undefined>): string {
   const query = new URLSearchParams();
@@ -206,4 +221,10 @@ export const scannerApi = {
     request<AvailabilityHistory>(`/monitoring/devices/${encodeURIComponent(deviceId)}/availability/history${queryString({ period, ...(period === 'custom' ? range : {}) })}`),
   deviceMonitoringObservations: (deviceId: string, params: { start_time: string; end_time: string; limit?: number; offset?: number }) =>
     request<MonitoringObservationList>(`/monitoring/devices/${encodeURIComponent(deviceId)}/observations${queryString(params)}`),
+  listAlerts: (params: { search?: string; severity?: AlertSeverity; status?: AlertStatus; type?: AlertType; session_id?: string; start_time?: string; end_time?: string; limit?: number; offset?: number } = {}) =>
+    request<AlertListResponse>(`/alerts${queryString(params)}`),
+  getAlert: (alertId: string) => request<AlertEvent>(`/alerts/${encodeURIComponent(alertId)}`),
+  alertSummary: () => request<AlertSummary>('/alerts/summary'),
+  acknowledgeAlert: (alertId: string) => request<AlertEvent>(`/alerts/${encodeURIComponent(alertId)}/acknowledge`, { method: 'POST' }),
+  resolveAlert: (alertId: string) => request<AlertEvent>(`/alerts/${encodeURIComponent(alertId)}/resolve`, { method: 'POST' }),
 };

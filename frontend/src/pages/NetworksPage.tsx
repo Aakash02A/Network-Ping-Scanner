@@ -12,7 +12,7 @@ function hostCapacity(cidr: string): number {
 }
 
 export function NetworksPage() {
-  const { launchScanForTarget, showToast } = useNoc();
+  const { launchScanForTarget, showToast, networkSearchQuery, setNetworkSearchQuery, selectedNetworkId, setSelectedNetworkId } = useNoc();
   const [networks, setNetworks] = useState<InventoryNetwork[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -25,6 +25,12 @@ export function NetworksPage() {
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<InventoryNetwork | null>(null);
+
+  useEffect(() => {
+    if (!networkSearchQuery) return;
+    setSearch(networkSearchQuery);
+    setNetworkSearchQuery('');
+  }, [networkSearchQuery, setNetworkSearchQuery]);
 
   useEffect(() => {
     let current = true;
@@ -43,6 +49,7 @@ export function NetworksPage() {
 
   const resetForm = () => { setEditingId(null); setName(''); setCidr(''); setDescription(''); setFormError(''); };
   const handleEdit = (network: InventoryNetwork) => {
+    setSelectedNetworkId(network.network_id);
     setEditingId(network.network_id); setName(network.name); setCidr(network.cidr); setDescription(network.description ?? ''); setFormError('');
   };
   const handleSubmit = async (event: React.FormEvent) => {
@@ -74,7 +81,8 @@ export function NetworksPage() {
           <table className="w-full text-left border-collapse"><thead><tr className="border-b border-noc-border bg-noc-surface/40">{['Network','CIDR','Devices','Actions'].map((label) => <th key={label} scope="col" className="px-3 py-3 text-[11px] font-semibold uppercase text-noc-text-muted">{label}</th>)}</tr></thead><tbody className="divide-y divide-noc-border-subtle">{filteredNetworks.map((network) => {
             const maxHosts = hostCapacity(network.cidr);
             const percentage = maxHosts ? Math.min(100, Math.round(network.device_count * 100 / maxHosts)) : 0;
-            return <tr key={network.network_id} className="hover:bg-noc-surface/45"><td className="px-3 py-3"><div className="text-[13px] font-medium">{network.name}</div><div className="text-[11px] text-noc-text-muted">{network.description || 'No description'}</div></td><td className="px-3 py-3 font-mono text-[12px] text-noc-accent">{network.cidr}<div className="text-[10px] text-noc-text-muted">{maxHosts.toLocaleString()} usable addresses</div></td><td className="px-3 py-3"><div className="font-mono text-[12px]">{network.device_count} / {maxHosts} ({percentage}%)</div><div className="text-[10px] text-noc-text-secondary truncate max-w-[240px]">{network.devices.map((device) => device.name || device.ip_address).join(', ')}{network.device_count > network.devices.length ? `, +${network.device_count - network.devices.length} more` : ''}{network.device_count === 0 ? 'No observed devices yet' : ''}</div></td><td className="px-3 py-3 text-right"><div className="inline-flex items-center gap-1.5"><button type="button" onClick={() => launchScanForTarget(network.cidr)} className="h-7 px-2.5 rounded bg-noc-accent text-white text-[11px] inline-flex items-center gap-1"><Play className="w-3 h-3" />Scan</button><button type="button" onClick={() => handleEdit(network)} aria-label={`Edit ${network.name}`} className="h-7 w-7 rounded border border-noc-border inline-flex items-center justify-center"><Edit3 className="w-3.5 h-3.5" /></button><button type="button" onClick={() => setPendingDelete(network)} aria-label={`Delete ${network.name}`} className="h-7 w-7 rounded border border-noc-border inline-flex items-center justify-center"><Trash2 className="w-3.5 h-3.5" /></button></div></td></tr>;
+            const selected = selectedNetworkId === network.network_id;
+            return <tr key={network.network_id} aria-selected={selected} className={`hover:bg-noc-surface/45 ${selected ? 'bg-noc-accent/10' : ''}`}><td className="px-3 py-3"><div className="text-[13px] font-medium">{network.name}</div><div className="text-[11px] text-noc-text-muted">{network.description || 'No description'}</div></td><td className="px-3 py-3 font-mono text-[12px] text-noc-accent">{network.cidr}<div className="text-[10px] text-noc-text-muted">{maxHosts.toLocaleString()} usable addresses</div></td><td className="px-3 py-3"><div className="font-mono text-[12px]">{network.device_count} / {maxHosts} ({percentage}%)</div><div className="text-[10px] text-noc-text-secondary truncate max-w-[240px]">{network.devices.map((device) => device.name || device.ip_address).join(', ')}{network.device_count > network.devices.length ? `, +${network.device_count - network.devices.length} more` : ''}{network.device_count === 0 ? 'No observed devices yet' : ''}</div></td><td className="px-3 py-3 text-right"><div className="inline-flex items-center gap-1.5"><button type="button" onClick={() => launchScanForTarget(network.cidr)} className="h-7 px-2.5 rounded bg-noc-accent text-white text-[11px] inline-flex items-center gap-1"><Play className="w-3 h-3" />Scan</button><button type="button" onClick={() => handleEdit(network)} aria-label={`Edit ${network.name}`} className="h-7 w-7 rounded border border-noc-border inline-flex items-center justify-center"><Edit3 className="w-3.5 h-3.5" /></button><button type="button" onClick={() => setPendingDelete(network)} aria-label={`Delete ${network.name}`} className="h-7 w-7 rounded border border-noc-border inline-flex items-center justify-center"><Trash2 className="w-3.5 h-3.5" /></button></div></td></tr>;
           })}</tbody></table>}
       </DataTableContainer>
       <section className="xl:col-span-4 noc-card p-5 sm:p-6 flex flex-col gap-4">

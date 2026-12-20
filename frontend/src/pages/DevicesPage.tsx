@@ -19,11 +19,11 @@ function formatTime(value: string | null) {
 }
 
 export function DevicesPage() {
-  const { selectedDeviceIp, setSelectedDeviceIp, launchScanForTarget, navigate } = useNoc();
+  const { selectedDeviceIp, setSelectedDeviceIp, deviceSearchQuery, setDeviceSearchQuery, launchScanForTarget, navigate } = useNoc();
   const [response, setResponse] = useState<DeviceListResponse | null>(null);
   const [items, setItems] = useState<InventoryDevice[]>([]);
   const [total, setTotal] = useState(0);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(deviceSearchQuery);
   const [statusFilter, setStatusFilter] = useState<'all' | DeviceObservedStatus>('all');
   const [sortBy, setSortBy] = useState<'first_seen' | 'last_seen'>('last_seen');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
@@ -41,6 +41,13 @@ export function DevicesPage() {
   const [saving, setSaving] = useState(false);
   const [reload, setReload] = useState(0);
   const [detailReload, setDetailReload] = useState(0);
+
+  useEffect(() => {
+    if (!deviceSearchQuery) return;
+    setSearch(deviceSearchQuery);
+    setPage(1);
+    setDeviceSearchQuery('');
+  }, [deviceSearchQuery, setDeviceSearchQuery]);
 
   useEffect(() => {
     let current = true;

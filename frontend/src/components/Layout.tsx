@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -20,10 +20,14 @@ import {
   Sun,
   X,
 } from 'lucide-react';
+import { scannerApi } from '../api/client';
 import { useNoc } from '../context/NocContext';
 import type { RouteId } from '../types/noc';
+import { createGlobalSearchController, type GlobalSearchOutcome } from './globalSearch.mjs';
 import { BackendStatusIndicator } from './StatusBadge';
 import { ToastContainer, Tooltip } from './ui';
+
+type QuickResults = Extract<GlobalSearchOutcome, { kind: 'success' }>;
 
 interface NavItem {
   id: RouteId;
@@ -102,13 +106,21 @@ export function Layout({ children }: { children: React.ReactNode }) {
     globalSearch,
     setGlobalSearch,
     backendStatus,
-    devices,
-    networks,
     setSelectedDeviceIp,
+    setDeviceSearchQuery,
+    setNetworkSearchQuery,
+    setSelectedNetworkId,
     settings,
   } = useNoc();
 
   const [searchFocused, setSearchFocused] = useState(false);
+  const [searchAttempt, setSearchAttempt] = useState(0);
+  const [searchState, setSearchState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [quickResults, setQuickResults] = useState<QuickResults | null>(null);
+  const [searchError, setSearchError] = useState('');
+  const searchController = useRef<ReturnType<typeof createGlobalSearchController> | null>(null);
+  if (!searchController.current) searchController.current = createGlobalSearchController(scannerApi);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -117,30 +129,48 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   const crumb = ROUTE_BREADCRUMBS[route];
 
-  const quickResults = useMemo(() => {
-    const q = globalSearch.trim().toLowerCase();
-    if (!q) return { devices: [], networks: [] };
-    return {
-      devices: devices
-        .filter(
-          (d) =>
-            d.ip.toLowerCase().includes(q) ||
-            d.hostname.toLowerCase().includes(q) ||
-            d.subnet.toLowerCase().includes(q)
-        )
-        .slice(0, 4),
-      networks: networks
-        .filter(
-          (n) =>
-            n.name.toLowerCase().includes(q) ||
-            n.cidr.toLowerCase().includes(q) ||
-            n.networkAddress.toLowerCase().includes(q)
-        )
-        .slice(0, 3),
-    };
-  }, [globalSearch, devices, networks]);
+  useEffect(() => {
+    const query = globalSearch.trim();
+    const controller = searchController.current;
+    if (!controller) return;
+    if (!query) {
+      controller.cancel();
+      setSearchState('idle');
+      setQuickResults(null);
+      setSearchError('');
+      return;
+    }
 
-  const hasQuickResults = quickResults.devices.length > 0 || quickResults.networks.length > 0;
+    let active = true;
+    setSearchState('loading');
+    setQuickResults(null);
+    setSearchError('');
+    const timer = window.setTimeout(() => {
+      void controller.search(query).then((outcome) => {
+        if (!active || outcome.kind === 'stale') return;
+        if (outcome.kind === 'error') {
+          setSearchState('error');
+          setSearchError(outcome.message);
+          return;
+        }
+        if (outcome.kind === 'empty') {
+          setSearchState('ready');
+          setQuickResults(null);
+          return;
+        }
+        setQuickResults(outcome);
+        setSearchState('ready');
+      });
+    }, 180);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      controller.cancel();
+    };
+  }, [globalSearch, searchAttempt]);
+
+  const hasQuickResults = Boolean(quickResults && (quickResults.devices.length > 0 || quickResults.networks.length > 0));
 
   const engineDot =
     backendStatus === 'connected'
@@ -351,11 +381,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   aria-hidden="true"
                 />
                 <input
+                  ref={searchInputRef}
                   type="text"
                   value={globalSearch}
+                  maxLength={120}
                   onChange={(e) => setGlobalSearch(e.target.value)}
                   onFocus={() => setSearchFocused(true)}
-                  onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
+                  onBlur={() => window.setTimeout(() => {
+                    if (document.activeElement !== searchInputRef.current) setSearchFocused(false);
+                  }, 180)}
                   placeholder="Search IP, hostname, or subnet…"
                   aria-label="Global search"
                   className="noc-input w-full h-9 pl-9 pr-8 text-[13px] placeholder:text-noc-text-muted"
@@ -373,49 +407,69 @@ export function Layout({ children }: { children: React.ReactNode }) {
               </div>
 
               {searchFocused && globalSearch.trim().length > 0 && (
-                <div className="absolute right-0 mt-1.5 w-[340px] rounded-[12px] bg-noc-card border border-noc-border shadow-[var(--noc-shadow-elevated)] z-50 p-2 flex flex-col gap-1.5">
-                  {!hasQuickResults ? (
-                    <div className="px-3 py-2.5 text-[12.5px] text-noc-text-secondary">
-                      No matching IP, hostname, or subnet found.
+                <div className="absolute right-0 mt-1.5 w-[340px] rounded-[12px] bg-noc-card border border-noc-border shadow-[var(--noc-shadow-elevated)] z-50 p-2 flex flex-col gap-1.5" aria-live="polite">
+                  {searchState === 'loading' && (
+                    <div role="status" className="px-3 py-2.5 text-[12.5px] text-noc-text-secondary">Searching backend inventory…</div>
+                  )}
+                  {searchState === 'error' && (
+                    <div role="alert" className="px-3 py-2.5 flex flex-col gap-2 text-[12.5px] text-noc-critical">
+                      <span>Search is unavailable: {searchError}</span>
+                      <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => setSearchAttempt((value) => value + 1)} className="self-start h-7 px-2.5 rounded border border-noc-critical/40 text-noc-critical hover:bg-noc-critical/10">Retry</button>
                     </div>
-                  ) : (
+                  )}
+                  {searchState === 'ready' && !hasQuickResults && (
+                    <div role="status" className="px-3 py-2.5 text-[12.5px] text-noc-text-secondary">No matching devices or configured networks found.</div>
+                  )}
+                  {searchState === 'ready' && quickResults && hasQuickResults && (
                     <>
                       {quickResults.devices.length > 0 && (
                         <div className="flex flex-col gap-0.5">
                           <span className="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-noc-text-muted">
-                            Devices
+                            Devices{quickResults.deviceTotal > quickResults.devices.length ? ` · showing ${quickResults.devices.length} of ${quickResults.deviceTotal}` : ''}
                           </span>
                           {quickResults.devices.map((d) => (
                             <button
-                              key={d.ip}
+                              key={d.device_id}
                               type="button"
                               onMouseDown={() => {
-                                setSelectedDeviceIp(d.ip);
+                                setSelectedDeviceIp(d.ip_address);
+                                setDeviceSearchQuery(d.ip_address);
                                 setGlobalSearch('');
                                 navigate('devices');
                               }}
                               className="w-full px-2.5 py-1.5 rounded-[8px] hover:bg-noc-surface flex items-center justify-between gap-2 text-left transition-colors"
                             >
                               <span className="font-mono text-[12.5px] text-noc-text tabular-nums">
-                                {d.ip}
+                                {d.ip_address}
                               </span>
                               <span className="text-[12px] text-noc-text-secondary truncate">
-                                {d.hostname}
+                                {d.name || d.hostname || d.ip_address}
                               </span>
                             </button>
                           ))}
+                          {quickResults.deviceTotal > quickResults.devices.length && (
+                            <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => {
+                              setDeviceSearchQuery(globalSearch.trim());
+                              setGlobalSearch('');
+                              navigate('devices');
+                            }} className="px-2.5 py-1.5 text-left text-[11.5px] text-noc-accent hover:bg-noc-surface rounded-[8px]">
+                              View all {quickResults.deviceTotal} device matches
+                            </button>
+                          )}
                         </div>
                       )}
                       {quickResults.networks.length > 0 && (
                         <div className="flex flex-col gap-0.5 pt-1 border-t border-noc-border-subtle">
                           <span className="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-noc-text-muted">
-                            Subnets
+                            Networks{quickResults.networkTotal > quickResults.networks.length ? ` · showing ${quickResults.networks.length} of ${quickResults.networkTotal}` : ''}
                           </span>
                           {quickResults.networks.map((n) => (
                             <button
-                              key={n.id}
+                              key={n.network_id}
                               type="button"
                               onMouseDown={() => {
+                                setSelectedNetworkId(n.network_id);
+                                setNetworkSearchQuery(n.name);
                                 setGlobalSearch('');
                                 navigate('networks');
                               }}
@@ -429,6 +483,16 @@ export function Layout({ children }: { children: React.ReactNode }) {
                               </span>
                             </button>
                           ))}
+                          {quickResults.networkTotal > quickResults.networks.length && (
+                            <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => {
+                              setSelectedNetworkId('');
+                              setNetworkSearchQuery(globalSearch.trim());
+                              setGlobalSearch('');
+                              navigate('networks');
+                            }} className="px-2.5 py-1.5 text-left text-[11.5px] text-noc-accent hover:bg-noc-surface rounded-[8px]">
+                              View all {quickResults.networkTotal} network matches
+                            </button>
+                          )}
                         </div>
                       )}
                     </>

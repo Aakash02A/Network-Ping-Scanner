@@ -103,7 +103,7 @@ class MonitoringRepository:
         with self._connect() as db:
             return db.execute("DELETE FROM monitoring_targets WHERE session_id=? AND target_id=?",(sid,tid)).rowcount>0
 
-    def record(self, sid, target, cycle_id, result):
+    def record(self, sid, target, cycle_id, result, *, on_persist=None):
         with self._connect() as db:
             # A target can be removed while its async probe is in flight. Do not
             # let that stale snapshot create a foreign-key failure that stops
@@ -114,9 +114,26 @@ class MonitoringRepository:
             ).fetchone()
             if exists is None:
                 return False
-            db.execute("INSERT OR IGNORE INTO monitoring_observations(session_id,target_id,device_id,ip_address,cycle_id,outcome,response_time_ms,error_code,observed_at) VALUES(?,?,?,?,?,?,?,?,?)",
-                       (sid,target['target_id'],target['device_id'],target['ip_address'],cycle_id,result.outcome.value,result.response_time_ms,result.error_code,result.timestamp.isoformat()))
+            inserted = db.execute("INSERT OR IGNORE INTO monitoring_observations(session_id,target_id,device_id,ip_address,cycle_id,outcome,response_time_ms,error_code,observed_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                                  (sid,target['target_id'],target['device_id'],target['ip_address'],cycle_id,result.outcome.value,result.response_time_ms,result.error_code,result.timestamp.isoformat())).rowcount == 1
+            if not inserted:
+                return False
+            observation = db.execute("SELECT * FROM monitoring_observations WHERE session_id=? AND target_id=? AND cycle_id=?",
+                                     (sid, target['target_id'], cycle_id)).fetchone()
+            if on_persist is not None:
+                # The callback shares this SQLite transaction. If alert evaluation
+                # fails, the observation is rolled back rather than left unalerted.
+                on_persist(db, dict(observation))
             return True
+
+    def recent_target_observations(self, sid, target_id, *, limit=4, connection=None):
+        query = """SELECT observation_id,session_id,target_id,device_id,
+                ip_address,outcome,response_time_ms,error_code,observed_at FROM monitoring_observations
+                WHERE session_id=? AND target_id=? ORDER BY observed_at DESC,observation_id DESC LIMIT ?"""
+        if connection is not None:
+            return [dict(row) for row in connection.execute(query, (sid, target_id, limit)).fetchall()]
+        with self._connect() as db:
+            return [dict(row) for row in db.execute(query, (sid, target_id, limit)).fetchall()]
 
     def observations(self, *, session_id=None, device_id=None, outcome=None, start_time=None, end_time=None, limit=50, offset=0):
         clauses=[]; params=[]
