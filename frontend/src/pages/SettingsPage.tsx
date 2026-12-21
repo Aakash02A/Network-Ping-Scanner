@@ -146,7 +146,7 @@ export function SettingsPage() {
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-noc-border-subtle">
             <button type="button" onClick={() => setConfirmResetOpen(true)} className="h-9 px-3.5 rounded-[8px] border border-noc-border bg-noc-surface text-noc-text text-[13px] font-medium inline-flex items-center gap-1.5"><RotateCcw className="w-3.5 h-3.5" /><span>Restore Local Defaults</span></button>
-            <button type="submit" disabled={saving} className="h-9 px-4 rounded-[8px] bg-noc-accent text-white text-[13px] font-medium inline-flex items-center gap-1.5 disabled:opacity-50"><Save className="w-4 h-4" /><span>{saving ? 'Saving…' : 'Save Settings'}</span></button>
+            <button type="submit" disabled={saving} className="h-9 px-4 rounded-[8px] bg-noc-accent text-primary-foreground text-[13px] font-medium inline-flex items-center gap-1.5 disabled:opacity-50"><Save className="w-4 h-4" /><span>{saving ? 'Saving…' : 'Save Settings'}</span></button>
           </div>
         </section>
       </form>

@@ -89,13 +89,13 @@ export function TopologyPage() {
           <button type="button" onClick={() => setZoom((value) => Math.min(1.25, Number((value + 0.1).toFixed(2))))} aria-label="Zoom in topology" className="h-7 w-7 rounded-[6px] text-noc-text-secondary hover:text-noc-text hover:bg-noc-surface inline-flex items-center justify-center"><ZoomIn className="w-3.5 h-3.5" aria-hidden="true" /></button>
           <button type="button" onClick={() => setZoom(1)} aria-label="Reset zoom" className="h-7 w-7 rounded-[6px] text-noc-text-secondary hover:text-noc-text hover:bg-noc-surface inline-flex items-center justify-center"><Maximize2 className="w-3.5 h-3.5" aria-hidden="true" /></button>
         </div>
-        <button type="button" onClick={() => launchScanForTarget(selectedNetwork.cidr)} className="h-9 px-3.5 rounded-[8px] bg-noc-accent hover:bg-noc-accent-hover text-white text-[13px] font-medium inline-flex items-center gap-2 whitespace-nowrap"><Radar className="w-4 h-4" aria-hidden="true" /><span>Scan Network</span></button>
+        <button type="button" onClick={() => launchScanForTarget(selectedNetwork.cidr)} className="h-9 px-3.5 rounded-[8px] bg-noc-accent hover:bg-noc-accent-hover text-primary-foreground text-[13px] font-medium inline-flex items-center gap-2 whitespace-nowrap"><Radar className="w-4 h-4" aria-hidden="true" /><span>Scan Network</span></button>
       </div> : undefined}
     />
 
     {loading ? <LoadingState rows={5} label="Loading configured networks and device associations" />
       : error ? <ErrorState title="Unable to Load Logical Topology" description={error} action={<button type="button" onClick={() => setReload((value) => value + 1)} className="h-9 px-4 rounded bg-noc-critical text-white">Retry</button>} />
-        : !data || data.networks.length === 0 ? <EmptyState icon={<Network className="w-5 h-5" />} title="No configured networks" description="Create a configured IPv4 network profile to view its persisted device associations." action={<button type="button" onClick={() => navigate('networks')} className="h-9 px-4 rounded bg-noc-accent text-white">Open Networks</button>} />
+        : !data || data.networks.length === 0 ? <EmptyState icon={<Network className="w-5 h-5" />} title="No configured networks" description="Create a configured IPv4 network profile to view its persisted device associations." action={<button type="button" onClick={() => navigate('networks')} className="h-9 px-4 rounded bg-noc-accent text-primary-foreground">Open Networks</button>} />
           : <>
             <div className="flex flex-wrap items-center gap-2" aria-label="Configured networks">
               {data.networks.map((network) => {
@@ -165,7 +165,7 @@ export function TopologyPage() {
                   <div className="noc-surface px-3 py-2 col-span-2"><dt className="text-[11px] text-noc-text-muted">Last successful response</dt><dd className="text-[11px] text-noc-text mt-0.5">{formatTimestamp(focusedDevice.last_seen)}</dd></div>
                 </dl>
                 <p className="text-[12px] leading-[1.5] text-noc-text-secondary">This device is listed because its inventory record has a persisted association with {selectedNetwork.name}. The view does not imply a physical path or gateway relationship.</p>
-                <button type="button" onClick={() => { setSelectedDeviceIp(focusedDevice.ip_address); navigate('devices'); }} className="h-9 px-3.5 rounded-[8px] bg-noc-accent hover:bg-noc-accent-hover text-white text-[13px] font-medium inline-flex items-center justify-center gap-2">Open in Device Inventory</button>
+                <button type="button" onClick={() => { setSelectedDeviceIp(focusedDevice.ip_address); navigate('devices'); }} className="h-9 px-3.5 rounded-[8px] bg-noc-accent hover:bg-noc-accent-hover text-primary-foreground text-[13px] font-medium inline-flex items-center justify-center gap-2">Open in Device Inventory</button>
                 <button type="button" onClick={() => launchScanForTarget(focusedDevice.ip_address)} className="h-9 px-3.5 rounded-[8px] border border-noc-border bg-noc-surface hover:bg-noc-surface-hover text-noc-text text-[13px] font-medium inline-flex items-center justify-center gap-2"><Radar className="w-4 h-4 text-noc-accent" aria-hidden="true" />Re-Probe Host</button>
               </aside>}
             </div>}

@@ -1,8 +1,7 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Literal
-from fastapi import APIRouter, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from app.schemas.monitoring import *
-from datetime import timedelta, timezone
 from app.services.availability import calculate as calculate_availability, parse_time
 
 router=APIRouter(prefix='/monitoring',tags=['monitoring'])

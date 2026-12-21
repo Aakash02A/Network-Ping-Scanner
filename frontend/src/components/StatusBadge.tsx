@@ -3,48 +3,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
-  FlaskConical,
   Info,
   XCircle,
 } from 'lucide-react';
-import type { AlertSeverity, BackendStatus, DeviceStatus, ScanStatus } from '../types/noc';
-
-export function SampleDataBadge() {
-  return (
-    <span
-      role="status"
-      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-noc-surface border border-noc-border text-noc-text-secondary text-[11px] font-medium tracking-[0.01em] whitespace-nowrap"
-    >
-      <FlaskConical className="w-3.5 h-3.5 text-noc-info shrink-0" strokeWidth={1.85} aria-hidden="true" />
-      <span>Sample Preview Data</span>
-    </span>
-  );
-}
-
-export function DeviceStatusBadge({ status }: { status: DeviceStatus }) {
-  if (status === 'responding') {
-    return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-[color:var(--noc-success-soft)] text-noc-success border border-noc-success/20 text-[11.5px] font-medium whitespace-nowrap">
-        <span className="w-1.5 h-1.5 rounded-full bg-noc-success shrink-0" aria-hidden="true" />
-        <span>Responding</span>
-      </span>
-    );
-  }
-  if (status === 'degraded') {
-    return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-[color:var(--noc-warning-soft)] text-noc-warning border border-noc-warning/20 text-[11.5px] font-medium whitespace-nowrap">
-        <AlertTriangle className="w-3 h-3 shrink-0" strokeWidth={2} aria-hidden="true" />
-        <span>Degraded</span>
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] bg-[color:var(--noc-critical-soft)] text-noc-critical border border-noc-critical/20 text-[11.5px] font-medium whitespace-nowrap">
-      <XCircle className="w-3 h-3 shrink-0" strokeWidth={2} aria-hidden="true" />
-      <span>No Response</span>
-    </span>
-  );
-}
+import type { AlertSeverity, BackendStatus, ScanStatus } from '../types/noc';
 
 export function ScanStatusBadge({ status }: { status: ScanStatus }) {
   if (status === 'Completed') {

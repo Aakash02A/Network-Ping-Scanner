@@ -140,7 +140,7 @@ export function AlertsPage() {
                 {([
                   { id: 'All', label: 'All Events' }, { id: 'Active', label: 'Active' }, { id: 'Critical', label: 'Critical' }, { id: 'Warning', label: 'Warning' },
                   { id: 'Info', label: 'Info' }, { id: 'Acknowledged', label: 'Acknowledged' }, { id: 'Resolved', label: 'Resolved' },
-                ] as const).map((tab) => <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className={`px-2.5 py-1 rounded-[6px] text-[12px] font-medium transition-colors whitespace-nowrap ${activeTab === tab.id ? 'bg-noc-accent text-white' : 'text-noc-text-secondary hover:text-noc-text'}`}>{tab.label}</button>)}
+                ] as const).map((tab) => <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className={`px-2.5 py-1 rounded-[6px] text-[12px] font-medium transition-colors whitespace-nowrap ${activeTab === tab.id ? 'bg-noc-accent text-primary-foreground' : 'text-noc-text-secondary hover:text-noc-text'}`}>{tab.label}</button>)}
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <SearchInput value={search} onChange={setSearch} placeholder="Search alert description, device, or IP…" className="flex-1 min-w-[200px]" />
@@ -156,7 +156,7 @@ export function AlertsPage() {
               </div>
             </div>}
           >
-            {noMatches ? <EmptyState icon={<Bell className="w-5 h-5" strokeWidth={1.85} />} title="No Matching Alert Events" description="No persisted alert events match the selected type, severity, status, search, and date filters." action={<button type="button" onClick={() => { setActiveTab('All'); setSearch(''); setFilterDate(''); setAlertType(''); }} className="h-9 px-4 rounded-[8px] bg-noc-accent hover:bg-noc-accent-hover text-white text-[12.5px] font-medium">Clear filters</button>} /> : <>
+            {noMatches ? <EmptyState icon={<Bell className="w-5 h-5" strokeWidth={1.85} />} title="No Matching Alert Events" description="No persisted alert events match the selected type, severity, status, search, and date filters." action={<button type="button" onClick={() => { setActiveTab('All'); setSearch(''); setFilterDate(''); setAlertType(''); }} className="h-9 px-4 rounded-[8px] bg-noc-accent hover:bg-noc-accent-hover text-primary-foreground text-[12.5px] font-medium">Clear filters</button>} /> : <>
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead><tr className="border-b border-noc-border bg-noc-surface/40"><th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">Severity</th><th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">Description</th><th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">IP Address</th><th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted text-right">Timestamp</th><th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted">Status</th><th scope="col" className="px-4 py-3 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-noc-text-muted text-right">Actions</th></tr></thead>
@@ -170,7 +170,7 @@ export function AlertsPage() {
                       <td className="px-4 py-3"><span className={`text-[12px] font-medium ${alert.status === 'Active' ? 'text-noc-critical' : alert.status === 'Acknowledged' ? 'text-noc-warning' : 'text-noc-success'}`}>{alert.status}</span></td>
                       <td className="px-4 py-3 text-right">{alert.status === 'Resolved' ? <span className="text-[12px] text-noc-text-muted">—</span> : <div className="inline-flex items-center gap-1.5">
                         {alert.status === 'Active' && <button type="button" disabled={actionId === alert.alert_id} onClick={(event) => { event.stopPropagation(); void changeAlertStatus(alert, 'acknowledge'); }} className="h-7 px-2.5 rounded-[6px] border border-noc-border bg-noc-surface hover:bg-noc-surface-hover text-[11.5px] font-medium text-noc-text disabled:opacity-50">Ack</button>}
-                        <button type="button" disabled={actionId === alert.alert_id} onClick={(event) => { event.stopPropagation(); void changeAlertStatus(alert, 'resolve'); }} className="h-7 px-2.5 rounded-[6px] bg-noc-accent hover:bg-noc-accent-hover text-white text-[11.5px] font-medium disabled:opacity-50">Resolve</button>
+                        <button type="button" disabled={actionId === alert.alert_id} onClick={(event) => { event.stopPropagation(); void changeAlertStatus(alert, 'resolve'); }} className="h-7 px-2.5 rounded-[6px] bg-noc-accent hover:bg-noc-accent-hover text-primary-foreground text-[11.5px] font-medium disabled:opacity-50">Resolve</button>
                       </div>}</td>
                     </tr>;
                   })}</tbody>
@@ -195,7 +195,7 @@ export function AlertsPage() {
             <div className="noc-surface p-3.5"><p className="text-[12.5px] leading-[1.5] text-noc-text-secondary">{selectedAlert.description} This event is based on persisted observations for this monitoring session and target; it is not a physical-link diagnosis.</p></div>
             {selectedAlert.status !== 'Resolved' && <div className="flex items-center gap-2.5 pt-2 border-t border-noc-border-subtle">
               <button type="button" disabled={selectedAlert.status !== 'Active' || actionId === selectedAlert.alert_id} onClick={() => void changeAlertStatus(selectedAlert, 'acknowledge')} className="flex-1 h-9 px-3 rounded-[8px] border border-noc-border bg-noc-surface hover:bg-noc-surface-hover text-noc-text text-[13px] font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-40"><Check className="w-3.5 h-3.5" strokeWidth={2} /><span>Acknowledge</span></button>
-              <button type="button" disabled={actionId === selectedAlert.alert_id} onClick={() => void changeAlertStatus(selectedAlert, 'resolve')} className="flex-1 h-9 px-3 rounded-[8px] bg-noc-accent hover:bg-noc-accent-hover text-white text-[13px] font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-40"><CheckCheck className="w-3.5 h-3.5" strokeWidth={2} /><span>Resolve</span></button>
+              <button type="button" disabled={actionId === selectedAlert.alert_id} onClick={() => void changeAlertStatus(selectedAlert, 'resolve')} className="flex-1 h-9 px-3 rounded-[8px] bg-noc-accent hover:bg-noc-accent-hover text-primary-foreground text-[13px] font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-40"><CheckCheck className="w-3.5 h-3.5" strokeWidth={2} /><span>Resolve</span></button>
             </div>}
           </aside>}
         </div>

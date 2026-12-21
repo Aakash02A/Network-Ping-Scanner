@@ -206,7 +206,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               onClick={() => navigate('dashboard')}
               className="flex items-center px-[11px] h-10 min-w-0 flex-1 text-left rounded-[8px] focus:outline-none focus-visible:ring-2 focus-visible:ring-noc-accent"
             >
-              <span className="w-8 h-8 rounded-[8px] bg-noc-accent text-white flex items-center justify-center shrink-0 shadow-[0_0_14px_rgba(105,56,245,0.35)]">
+              <span className="w-8 h-8 rounded-[8px] bg-noc-accent text-primary-foreground flex items-center justify-center shrink-0 shadow-[0_0_14px_hsl(var(--primary)/0.35)]">
                 <Radar className="w-[17px] h-[17px]" strokeWidth={2.1} aria-hidden="true" />
               </span>
               <div

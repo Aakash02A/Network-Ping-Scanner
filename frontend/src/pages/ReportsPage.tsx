@@ -126,7 +126,7 @@ export function ReportsPage() {
             </label>
           </div>
           <div className="md:col-span-2 flex justify-end"><button type="submit" disabled={loading || networkLoading || Boolean(networkError)}
-            className="w-full h-10 px-4 rounded-[8px] bg-noc-accent hover:bg-noc-accent-hover text-white text-[13px] font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50">
+            className="w-full h-10 px-4 rounded-[8px] bg-noc-accent hover:bg-noc-accent-hover text-primary-foreground text-[13px] font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50">
             <FileSpreadsheet className="w-4 h-4" strokeWidth={1.9} /><span>{loading ? 'Generating…' : 'Generate'}</span>
           </button></div>
         </form>
@@ -160,7 +160,7 @@ export function ReportsPage() {
               <span className="font-mono text-[12px] text-noc-text-secondary">{selectedReport.network} · {selectedReport.generatedAt}</span>
             </div><div className="flex items-center gap-1.5 shrink-0">
               <button type="button" onClick={handleExportCsv} className="h-8 px-2.5 rounded-[8px] border border-noc-border bg-noc-surface text-[12px] font-medium text-noc-text inline-flex items-center gap-1"><Download className="w-3.5 h-3.5" /><span>CSV</span></button>
-              <button type="button" onClick={handleExportJson} className="h-8 px-2.5 rounded-[8px] bg-noc-accent text-white text-[12px] font-medium inline-flex items-center gap-1"><Code2 className="w-3.5 h-3.5" /><span>JSON</span></button>
+              <button type="button" onClick={handleExportJson} className="h-8 px-2.5 rounded-[8px] bg-noc-accent text-primary-foreground text-[12px] font-medium inline-flex items-center gap-1"><Code2 className="w-3.5 h-3.5" /><span>JSON</span></button>
             </div></header>
             <div className="text-[11.5px] text-noc-text-secondary">Window: {new Date(selectedReport.startTime).toLocaleString()} – {new Date(selectedReport.endTime).toLocaleString()} · {selectedReport.dateRange}</div>
             <div className="grid grid-cols-3 gap-3">

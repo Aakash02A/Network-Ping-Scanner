@@ -3,8 +3,6 @@ import asyncio
 import logging
 from uuid import uuid4
 
-from app.repositories.monitoring_repository import MonitoringRepository
-
 logger = logging.getLogger(__name__)
 
 

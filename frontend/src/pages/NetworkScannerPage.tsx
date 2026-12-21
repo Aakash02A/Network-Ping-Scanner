@@ -163,7 +163,7 @@ export function NetworkScannerPage() {
       {backendStatus !== 'connected' && (
         <div className="noc-card flex flex-wrap items-center justify-between gap-3 border border-noc-warning/40 p-4" role="status">
           <div><strong className="text-noc-text">Backend connection unavailable</strong><p className="text-[12.5px] text-noc-text-secondary mt-1">{apiError || 'Connect to the local FastAPI scanner service to start or update scans.'}</p></div>
-          <button type="button" onClick={() => void checkHealth()} disabled={checkingHealth} className="h-9 px-4 rounded-[8px] bg-noc-accent text-white text-[13px] disabled:opacity-50">{checkingHealth ? 'Checking…' : 'Retry connection'}</button>
+          <button type="button" onClick={() => void checkHealth()} disabled={checkingHealth} className="h-9 px-4 rounded-[8px] bg-noc-accent text-primary-foreground text-[13px] disabled:opacity-50">{checkingHealth ? 'Checking…' : 'Retry connection'}</button>
         </div>
       )}
 
@@ -178,7 +178,7 @@ export function NetworkScannerPage() {
           <label className="md:col-span-3 flex flex-col gap-1.5"><span className="text-[12.5px] font-medium text-noc-text">Concurrency</span><input type="number" value={concurrency} min={1} max={64} onChange={(event) => setConcurrency(Number(event.target.value))} className="noc-input w-full h-10 px-3 font-mono text-[13px]" /><span className="text-[12px] text-noc-text-muted">Parallel probes (1–64)</span></label>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 pt-4 border-t border-noc-border-subtle">
-          <button type="button" onClick={() => void handleStartScan()} disabled={active || checkingHealth || !scannerTarget.trim() || !Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 10000 || !Number.isInteger(concurrency) || concurrency < 1 || concurrency > 64} className="h-9 px-4 rounded-[8px] bg-noc-accent hover:bg-noc-accent-hover text-white text-[13px] font-medium inline-flex items-center gap-2 disabled:opacity-40"><Play className="w-3.5 h-3.5 fill-current" />{uiState === 'starting' ? 'Starting…' : 'Start Scan'}</button>
+          <button type="button" onClick={() => void handleStartScan()} disabled={active || checkingHealth || !scannerTarget.trim() || !Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 10000 || !Number.isInteger(concurrency) || concurrency < 1 || concurrency > 64} className="h-9 px-4 rounded-[8px] bg-noc-accent hover:bg-noc-accent-hover text-primary-foreground text-[13px] font-medium inline-flex items-center gap-2 disabled:opacity-40"><Play className="w-3.5 h-3.5 fill-current" />{uiState === 'starting' ? 'Starting…' : 'Start Scan'}</button>
           <button type="button" onClick={() => void handleCancel()} disabled={!scanId || !scan || terminalStatuses.includes(scan.status) || cancelling} className="h-9 px-3.5 rounded-[8px] border border-noc-critical/35 text-noc-critical text-[13px] font-medium inline-flex items-center gap-2 disabled:opacity-40"><Square className="w-3.5 h-3.5 fill-current" />{cancelling ? 'Cancelling…' : 'Cancel Scan'}</button>
           <button type="button" onClick={() => { setScannerTarget(''); setScanId(null); setScan(null); setResults([]); setUiState('idle'); setApiError(null); setTargetError(null); }} disabled={active} className="h-9 px-3 rounded-[8px] text-[12.5px] font-medium text-noc-text-secondary inline-flex items-center gap-1.5 disabled:opacity-40"><RotateCcw className="w-3.5 h-3.5" />Clear Configuration</button>
         </div>
