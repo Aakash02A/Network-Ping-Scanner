@@ -1,0 +1,21 @@
+node_modules/
+dist/
+.git/
+
+# Local environment files are not part of the image build context.
+.env
+.env.*
+
+# Test and temporary output is not needed to produce the Vite build.
+tests/
+coverage/
+.nyc_output/
+tmp/
+temp/
+*.log
+*.tmp
+*.temp
+
+# Local editor and operating-system files.
+.DS_Store
+Thumbs.db

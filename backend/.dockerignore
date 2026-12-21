@@ -1,0 +1,16 @@
+# Never copy the local database or virtual environment into a backend image.
+data/
+.venv/
+venv/
+
+# Python caches and test artifacts.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local secrets/configuration and Git metadata.
+.env
+.env.*
+.git/

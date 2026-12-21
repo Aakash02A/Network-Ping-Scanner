@@ -174,6 +174,10 @@ Outcomes are `response`, `no_response`, and `error`. `no_response` means no ICMP
 
 Malformed/unsupported targets and bound violations return HTTP 422; unknown scan IDs return 404; active scan limit returns 429. Request validation failures use HTTP 422. No shell command or executable path is accepted from the API.
 
+## SQLite backup and restore
+
+The backend provides an offline `app.database_admin` command that uses SQLite's online backup API, validates backup files, and preserves a pre-restore database snapshot. Restore requires stopping the backend first; it is not an HTTP endpoint. For Docker Compose commands, safety details, and failure handling, see [`docs/DOCKER-DATA-BACKUP-RESTORE.md`](../docs/DOCKER-DATA-BACKUP-RESTORE.md).
+
 ## Tests
 
 From `backend/` run:

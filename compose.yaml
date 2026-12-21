@@ -1,0 +1,29 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      NETWORK_SCANNER_DATABASE_PATH: /data/scanner.sqlite3
+      NPS_CORS_ORIGINS: "http://127.0.0.1:3000,http://localhost:3000"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - type: volume
+        source: network-ping-scanner-data
+        target: /data
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: http://127.0.0.1:8000
+    ports:
+      - "127.0.0.1:3000:8080"
+    restart: unless-stopped
+
+volumes:
+  network-ping-scanner-data:
+    name: network-ping-scanner-data
