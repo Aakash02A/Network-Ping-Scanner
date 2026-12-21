@@ -1,5 +1,6 @@
 services:
   backend:
+    image: ghcr.io/aakash02a/network-ping-scanner-backend:${NPS_IMAGE_TAG:-latest}
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -15,6 +16,7 @@ services:
     restart: unless-stopped
 
   frontend:
+    image: ghcr.io/aakash02a/network-ping-scanner-frontend:${NPS_IMAGE_TAG:-latest}
     build:
       context: ./frontend
       dockerfile: Dockerfile

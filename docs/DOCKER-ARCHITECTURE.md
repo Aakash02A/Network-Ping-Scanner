@@ -77,7 +77,7 @@ The running Compose backend was also verified to run as UID/GID 10001:10001, wit
 - The browser calls the backend directly, so the compiled API origin and CORS origins must match how the user opens the UI.
 - The backend's active scan and monitoring task handles are process-local. Persisted records survive restart, but active monitoring does not automatically resume.
 - The application has no mandatory authentication. Keep the published ports local unless a separate access-control design is added.
-- Normal user distribution through versioned prebuilt images and start/stop/update scripts has not been implemented. The verified Compose file builds from the repository source.
+- The Compose file retains build definitions for development, and lifecycle scripts explicitly pull prebuilt images and use `--no-build`. The tag-triggered GHCR workflow and lifecycle scripts are implemented in source, but no release image publication or anonymous public pull has been verified. See [Docker distribution and lifecycle scripts](DOCKER-DISTRIBUTION.md).
 
 The SQLite online-backup and copy-restore checks passed using temporary snapshots; the live named volume was left unchanged. The documented operator workflow is in [DOCKER-DATA-BACKUP-RESTORE.md](DOCKER-DATA-BACKUP-RESTORE.md). Its full in-place Compose restore sequence has not been executed. Existing isolated migration tests cover the pre-alert application schema and alert schema v1-to-v2, but no prior released database/image artifact was available for an end-to-end upgrade test. Backup/restore and migration evidence is therefore partial rather than release-complete.
 
@@ -99,4 +99,5 @@ Docker Desktop's Linux VM networking means these Windows results do not establis
 - **P3-04 Compose runtime:** implemented and verified for startup, health, frontend-to-backend requests, loopback publication, SQLite integrity, and persistence after restart.
 - **P3-05 ICMP compatibility:** actual scanner API response verified on Windows Docker Desktop/WSL2 only. Native Linux and macOS remain untested.
 - **P3-06 persistence, migration, backup/restore:** SQLite online snapshot and restore to temporary copies passed; existing isolated migration tests passed. In-place Compose restore and upgrade from an actual prior release database remain unverified.
-- Full in-place Compose restore, schema upgrade from an actual prior-release database, image publication, and end-user lifecycle scripts remain unverified or unimplemented.
+- **P3-07 distribution and lifecycle scripts:** workflow and PowerShell/POSIX scripts are implemented; first tagged GHCR publication, package visibility setup, and end-user pull/start verification remain pending.
+- Full in-place Compose restore, schema upgrade from an actual prior-release database, and P3-07 release publication/onboarding checks remain pending.

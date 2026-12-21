@@ -1,0 +1,10 @@
+#!/usr/bin/env sh
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
+PROJECT_ROOT=$(CDPATH= cd -P "$SCRIPT_DIR/.." && pwd)
+COMPOSE_FILE="$PROJECT_ROOT/compose.yaml"
+
+sh "$SCRIPT_DIR/check-docker.sh"
+docker compose --file "$COMPOSE_FILE" pull
+docker compose --file "$COMPOSE_FILE" up --detach --no-build
