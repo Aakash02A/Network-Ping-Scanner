@@ -1,17 +1,34 @@
-# Frontend README
+# Frontend
 
-This directory contains the React + TypeScript frontend UI built with Vite. The milestone reports 11 completed pages; source contains 12 page components/routes, and project notes do not identify the page outside the 11-page completion count. The Scanner page connects to the local FastAPI API and shows real scan status/results. Other pages remain sample-driven. Selected sample records and preferences persist in browser `localStorage`, which is UI state rather than backend scan-history storage.
+The frontend is a React + TypeScript single-page application built with Vite. It contains 12 routed pages: Dashboard, Network Scanner, Devices, Networks, Logical Topology, Live Monitor, Availability, Alerts, Scan History, Analytics, Reports, and Settings. Shared Global Search is available from the application layout.
 
-## Current local development phase
+The pages use the existing FastAPI APIs for their supported behavior. Operational device, network, scan, monitoring, availability, alert, analytics, and report data comes from API responses; Settings combines supported browser preferences with backend-created monitoring session defaults. `frontend/src/data/mockData.ts` remains only for legacy/local UI context and is not an operational page fallback. API failures are shown as errors rather than replaced with sample records. See [the page/API mapping](../docs/USER-GUIDE.md) for scope and limitations.
 
-The current frontend development workflow requires a compatible Node.js/npm installation. From this directory, `npm install` and `npm run dev` start Vite on port 3000. Start the backend separately using `../backend/README.md`. The browser API base URL defaults to `http://127.0.0.1:8000`; set `VITE_API_BASE_URL` in `.env.local` to change it and restart Vite. This developer setup is not the intended normal-user installation workflow.
+## Local development
 
-## Planned end-user workflow
+Requirements: a compatible Node.js/npm installation and a running backend. From this directory:
 
-The agreed direction is Docker Compose with a frontend container and Python scanner/backend container, delivered as prebuilt GHCR images. Users will need Docker already installed and running. Planned host scripts check Docker, pull the images, and start/stop/update Compose; they do not install Docker. No Dockerfile, Compose file, GHCR workflow, or BAT/shell scripts currently exist.
+```powershell
+npm install
+npm run dev
+```
 
-Vercel may host an optional frontend demonstration. A hosted browser cannot perform unrestricted scans of visitors' private LANs and must not be described as equivalent to the local Docker application.
+Vite serves the page on port 3000. The shared client defaults to `http://127.0.0.1:8000`. To set a build-time/development default, copy `.env.example` to `.env.local`, set `VITE_API_BASE_URL`, and restart Vite. The Settings page can also persist a browser-side backend URL override. This value is public browser configuration; do not put secrets in it.
 
-## Integration status
+Start and configure the backend using [`backend/README.md`](../backend/README.md). The API's interactive documentation is at <http://127.0.0.1:8000/docs> while it is running.
 
-The Python/FastAPI backend source is in `../backend/`; it provides health and bounded IPv4 ICMP scan create/status/results/cancel APIs with in-memory storage. Scanner progress polls backend counts every 1.5 seconds; cancellation is confirmed from the API response. `no_response` means no ICMP reply was received, not that the host is definitively offline. No durable scan history exists. MongoDB is not required; a local SQLite store remains a later option if cross-restart history is required. The backend CORS allowlist and local startup steps are documented in `../backend/README.md`.
+## Tests and checks
+
+Run all frontend Node tests from this directory:
+
+```powershell
+node --test tests/*.test.mjs
+npm.cmd run lint
+npm.cmd run build
+```
+
+The `test:availability` package script runs the Availability-focused test file only. Production Docker uses the multi-stage image and Nginx config in this directory; normal users should follow the root Docker quick start and use prebuilt GHCR images.
+
+## Data and limitations
+
+The frontend does not own monitoring or scan persistence; SQLite data is served by the backend. Reports are generated snapshots and are not saved by a report API. CSV exports prefix formula-like or leading-control user text before applying standard CSV quoting; JSON export behavior is unchanged. The application does not infer hostnames, MAC/vendor identity, device type, or physical topology. A hosted browser demo cannot perform unrestricted probes against a visitor's private LAN and is not equivalent to the local Docker deployment.

@@ -1,3 +1,5 @@
+import { toCsv } from '../utils/csv.mjs';
+
 const PAGE_SIZE = 100;
 const DEVICE_BATCH_SIZE = 8;
 const RANGE_MS = {
@@ -13,10 +15,6 @@ export function reportWindow(label, now = new Date()) {
 }
 
 export function exportReportCsv(report) {
-  const escape = (value) => {
-    const text = value === null || value === undefined ? '' : String(value);
-    return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-  };
   const header = ['Report Name', 'Type', 'Network', 'Generated At (UTC)', 'Date Range', 'Start (UTC)', 'End (UTC)', 'Summary / Result', 'Target / Device'];
   const rows = [[report.name, report.type, report.network, report.generatedAt, report.dateRange, report.startTime, report.endTime,
     `Hosts ${report.hostsSummary}; avg RTT ${report.avgRtt}; availability ${report.availability}; coverage ${report.coverage}; responses ${report.successfulCount}; no response ${report.noResponseCount}; errors ${report.errorCount}; scans ${report.scanCount}`, 'Summary']];
@@ -24,7 +22,7 @@ export function exportReportCsv(report) {
     for (const row of report.rows) rows.push([report.name, report.type, report.network, report.generatedAt, report.dateRange, report.startTime, report.endTime,
       `${row.result}${row.latency ? `; ${row.latency}` : ''}`, `${row.target} · ${row.label}`]);
   }
-  return [header, ...rows].map((row) => row.map(escape).join(',')).join('\n');
+  return toCsv(header, rows);
 }
 
 async function allDevices(api) {

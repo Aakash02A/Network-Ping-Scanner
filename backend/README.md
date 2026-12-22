@@ -1,11 +1,11 @@
-# Network Ping Scanner Backend — Milestone 1
+# Network Ping Scanner Backend
 
-**Status:** Backend source implements bounded IPv4 ICMP scanning, SQLite scan history and observed-device/network inventory, and backend-managed monitoring sessions with observation history. Active asyncio task handles remain in memory. Scanner, Scan History, Devices, and Networks pages use the corresponding API routes; Live Monitor now uses monitoring APIs.
+**Status:** The FastAPI backend implements bounded IPv4 ICMP scanning, SQLite scan history and device/network inventory, monitoring sessions and observations, availability calculations, and persisted alerts. Active asyncio task handles remain in memory; sessions interrupted by process restart are marked failed and are not automatically resumed. See the root README and roadmap for integration and verification boundaries.
 
 ## Requirements
 
 - Python 3.11 or newer (uses `StrEnum` and modern type syntax).
-- Windows is the initial target. The probe adapter includes Linux/macOS argument branches, but those platforms have not been validated.
+- Local Windows probe behavior and Linux-container ICMP behavior on Windows Docker Desktop have runtime evidence. Native Linux and macOS environments have not been runtime-tested.
 - The operating system's `ping` executable must be available on `PATH`.
 
 ## Install and start on Windows
@@ -27,7 +27,7 @@ The API binds to loopback by default in these instructions. Open the interactive
 
 Monitoring runs in the backend independently of browser connections and stops when the backend process exits. Targets must be existing inventory devices explicitly added to a session; arbitrary ranges are not monitored. The first cycle begins immediately; subsequent cycles wait the configured interval after completion, so cycles do not overlap. Stop cancels an in-flight cycle safely; completed observations remain persisted. A process restart marks prior running sessions failed with `interrupted_by_restart` and keeps their observations; users may restart the session. Graceful shutdown records stopped state. This is not monitoring continuity across backend restarts.
 
-Configuration: `NPS_MONITORING_DEFAULT_INTERVAL_SECONDS` defaults to 30 seconds (valid 1–3600; API sessions accept 5–3600), and `NPS_MONITORING_RETENTION_DAYS` defaults to 30 (valid 1–3650). Sessions default to a 2000 ms probe timeout and concurrency 8. Session concurrency is capped by `NPS_MAX_CONCURRENCY`; the same configured global bound applies across monitoring sessions. Retention removes only monitoring observations, never scan history, devices, or networks.
+Configuration: `NPS_MONITORING_DEFAULT_INTERVAL_SECONDS` defaults to 30 seconds (valid 1â€“3600; API sessions accept 5â€“3600), and `NPS_MONITORING_RETENTION_DAYS` defaults to 30 (valid 1â€“3650). Sessions default to a 2000 ms probe timeout and concurrency 8. Session concurrency is capped by `NPS_MAX_CONCURRENCY`; the same configured global bound applies across monitoring sessions. Retention removes only monitoring observations, never scan history, devices, or networks.
 
 Monitoring routes: `GET/POST /api/monitoring/sessions`; `GET /api/monitoring/sessions/{session_id}`; session `/start`, `/stop`, and safe `DELETE`; session `/targets` list/add and `/{target_id}` enable/disable/delete; `GET /api/monitoring/observations`, `/sessions/{session_id}/observations`, `/devices/{device_id}/observations`; and `GET /api/monitoring/status`. Observation APIs support pagination, time range, session, device, and outcome filters. `response`, `no_response`, and `error` are distinct. No-response is not proof of offline status, and errors are not downtime.
 
@@ -38,7 +38,7 @@ Monitoring routes: `GET/POST /api/monitoring/sessions`; `GET /api/monitoring/ses
 
 For `period=custom`, provide both `start_time` and `end_time` as ISO-8601 timestamps; ranges are limited to 366 days. Presets end at request time. The summary returns uptime seconds, confirmed non-response seconds, unknown seconds, availability percentage, and coverage percentage. Percentage is uptime divided by known (uptime + confirmed non-response) time; it is `null` when no time is known. History returns 1-hour buckets for 24h, 6-hour buckets for 7d, and 24-hour buckets for 30d/custom. Bucket edges are clipped to the requested range.
 
-Method: each persisted observation supports at most the monitoring session's configured interval beginning at its timestamp, clipped at that target's next observation in the same session and at the requested range edges. Only `response` and `no_response` contribute known time. `error` overrides overlapping older support as unknown; uncovered gaps are unknown. Overlapping sessions never double-count time: the most recently observed supported outcome is used. No observation means unknown, not downtime. No historical rows or assumed monitoring periods are created. Retention can remove old observations, so calculations describe retained evidence only. See [availability methodology and SQLite details](../docs/DATABASE_SCHEMA.md#availability-calculation).
+Method: each persisted observation supports at most the monitoring session's configured interval beginning at its timestamp, clipped at that target's next observation in the same session and at the requested range edges. Only `response` and `no_response` contribute known time. `error` overrides overlapping older support as unknown; uncovered gaps are unknown. Overlapping sessions never double-count time: the most recently observed supported outcome is used. No observation means unknown, not downtime. No historical rows or assumed monitoring periods are created. Retention can remove old observations, so calculations describe retained evidence only. See [availability methodology and SQLite details](../docs/DATABASE.md#availability-calculation).
 
 ### Alerts (implemented backend behavior)
 
@@ -50,11 +50,11 @@ New local alert incidents are generated only from persisted monitoring observati
 - Acknowledgement and manual resolution persist. Manual resolution records the `operator` reason. A later separate three-failure streak can create a new incident after the prior incident is resolved.
 - Observation insertion and alert evaluation use the same SQLite transaction. A failed alert write rolls back the observation insert; duplicate-cycle inserts are ignored. The triggering-observation key prevents a replay from generating a duplicate incident.
 
-There are no new high-latency alerts, Settings threshold control, email, push, or external notifications. Existing high-latency/recovery rows from schema version 1 remain available as historical records and are not regenerated. Alert schema version 2 is initialized additively, migrates the prior `Open` value to `Active`, and preserves existing alert records and references. Alert history is not removed by monitoring-observation retention. See [alert tables and API behavior](../docs/DATABASE_SCHEMA.md#alerts).
+There are no new high-latency alerts, Settings threshold control, email, push, or external notifications. Existing high-latency/recovery rows from schema version 1 remain available as historical records and are not regenerated. Alert schema version 2 is initialized additively, migrates the prior `Open` value to `Active`, and preserves existing alert records and references. Alert history is not removed by monitoring-observation retention. See [alert tables and API behavior](../docs/DATABASE.md#alerts).
 
 API:
 
-- `GET /api/alerts` accepts `search`, `severity` (`Critical|Warning|Info`), `status` (`Active|Acknowledged|Resolved`; legacy `Open` filter is accepted as an alias), alert `type` (rule code), `session_id`, inclusive `start_time`/`end_time` ISO-8601 bounds, and `limit`/`offset` (1–100 and nonnegative). The response includes filtered `items`/`total` plus overall `counts`; `counts.open` remains as a compatibility alias for `counts.active`.
+- `GET /api/alerts` accepts `search`, `severity` (`Critical|Warning|Info`), `status` (`Active|Acknowledged|Resolved`; legacy `Open` filter is accepted as an alias), alert `type` (rule code), `session_id`, inclusive `start_time`/`end_time` ISO-8601 bounds, and `limit`/`offset` (1â€“100 and nonnegative). The response includes filtered `items`/`total` plus overall `counts`; `counts.open` remains as a compatibility alias for `counts.active`.
 - `GET /api/alerts/{alert_id}` returns one persisted alert or HTTP 404.
 - `GET /api/alerts/summary` returns overall retained event counts.
 - `POST /api/alerts/{alert_id}/acknowledge` changes an actionable incident to acknowledged; resolved rows return HTTP 409.
@@ -76,12 +76,12 @@ Optional environment overrides are read at process startup:
 
 | Variable | Default | Bounds |
 |---|---:|---:|
-| `NPS_DEFAULT_TIMEOUT_MS` | `1000` | 100–10000 |
-| `NPS_MAX_TIMEOUT_MS` | `10000` | 100–30000 |
-| `NPS_DEFAULT_CONCURRENCY` | `32` | 1–128 and no greater than max |
-| `NPS_MAX_CONCURRENCY` | `64` | 1–128 |
-| `NPS_MAX_TARGETS` | `256` | 1–4096 |
-| `NPS_MAX_ACTIVE_SCANS` | `2` | 1–16 |
+| `NPS_DEFAULT_TIMEOUT_MS` | `1000` | 100â€“10000 |
+| `NPS_MAX_TIMEOUT_MS` | `10000` | 100â€“30000 |
+| `NPS_DEFAULT_CONCURRENCY` | `32` | 1â€“128 and no greater than max |
+| `NPS_MAX_CONCURRENCY` | `64` | 1â€“128 |
+| `NPS_MAX_TARGETS` | `256` | 1â€“4096 |
+| `NPS_MAX_ACTIVE_SCANS` | `2` | 1â€“16 |
 | `NETWORK_SCANNER_DATABASE_PATH` | `backend/data/scanner.sqlite3` | SQLite file path; relative paths resolve from the backend process working directory |
 
 Each request may choose timeout from 100 ms through the configured maximum and concurrency from 1 through the configured maximum. Values above the configured target cap are rejected before address expansion. The repository retains at most 100 jobs per process, evicting the oldest terminal job when full. SQLite stores records and probe results; active task handles are not persisted. On restart, queued/running/cancelling records are marked failed with `interrupted_by_restart`, retaining completed results.
@@ -134,7 +134,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/scans -ContentType
 - `GET /api/scans/{scan_id}` returns target, lifecycle status, total/completed/responding counts, start time and completion time.
 - `GET /api/scans/{scan_id}/results` returns `ip_address`, `outcome`, nullable `response_time_ms`, UTC `timestamp`, and nullable error code for each completed target.
 - `POST /api/scans/{scan_id}/cancel` cooperatively cancels queued/in-flight work.
-- `GET /api/scans?search=<target>&status=<status>&limit=50&offset=0` lists history newest first. `limit` is bounded to 1–100; search matches the target and status accepts scanner lifecycle states.
+- `GET /api/scans?search=<target>&status=<status>&limit=50&offset=0` lists history newest first. `limit` is bounded to 1â€“100; search matches the target and status accepts scanner lifecycle states.
 
 ### Devices and observations
 
@@ -148,7 +148,7 @@ Content-Type: application/json
 {"name":"Gateway","description":"User supplied note"}
 ```
 
-`GET /api/devices` returns `{items,total,counts,limit,offset}`. Search matches IP, user name, or optional hostname. `observed_status` accepts `response`, `no_response`, or `probe_error`; `sort_by` accepts `first_seen` or `last_seen`, with `asc`/`desc` order. Pagination limit is 1–100. A device is created only from a real `response` scan result. Subsequent responses update successful timestamps/RTT; no-response and error outcomes add observations and change the latest observed outcome without deleting the device or claiming it is offline. User-editable metadata is limited to `name` and `description`; hostname, MAC, and vendor remain null unless a future verified source populates them. `DELETE /api/devices/{device_id}` removes inventory metadata/observations/associations while preserving original scan history/results.
+`GET /api/devices` returns `{items,total,counts,limit,offset}`. Search matches IP, user name, or optional hostname. `observed_status` accepts `response`, `no_response`, or `probe_error`; `sort_by` accepts `first_seen` or `last_seen`, with `asc`/`desc` order. Pagination limit is 1â€“100. A device is created only from a real `response` scan result. Subsequent responses update successful timestamps/RTT; no-response and error outcomes add observations and change the latest observed outcome without deleting the device or claiming it is offline. User-editable metadata is limited to `name` and `description`; hostname, MAC, and vendor remain null unless a future verified source populates them. `DELETE /api/devices/{device_id}` removes inventory metadata/observations/associations while preserving original scan history/results.
 
 ### Network profiles
 
@@ -176,7 +176,7 @@ Malformed/unsupported targets and bound violations return HTTP 422; unknown scan
 
 ## SQLite backup and restore
 
-The backend provides an offline `app.database_admin` command that uses SQLite's online backup API, validates backup files, and preserves a pre-restore database snapshot. Restore requires stopping the backend first; it is not an HTTP endpoint. For Docker Compose commands, safety details, and failure handling, see [`docs/DOCKER-DATA-BACKUP-RESTORE.md`](../docs/DOCKER-DATA-BACKUP-RESTORE.md).
+The backend provides an offline `app.database_admin` command that uses SQLite's online backup API, validates backup files, and preserves a pre-restore database snapshot. Restore requires stopping the backend first; it is not an HTTP endpoint. For Docker Compose commands, safety details, and failure handling, see [`docs/DOCKER-GUIDE.md#backup-and-restore`](../docs/DOCKER-GUIDE.md#backup-and-restore).
 
 ## Tests
 
@@ -189,6 +189,8 @@ python -m pytest -q
 Tests mock the subprocess boundary and use temporary SQLite files, so the automated suite does not require network access or modify the configured user database. They cover scan target parsing and limits, API lifecycle and errors, SQLite initialization/restart, inventory CRUD, scan-to-inventory association and idempotency, search/filter/sort/pagination, and scanner response/no-response/error handling.
 
 **P2-06 verification (2026-12-19):** The backend virtual-environment pytest command passed 57 tests. The suite emitted one existing Starlette deprecation warning about using httpx with starlette.testclient. Tests use isolated temporary SQLite files and mocked probe adapters. The rendered integration also verified persisted alert acknowledgement/recovery across frontend refresh and backend restarts; no real ICMP probe was run in that integration pass. See the project roadmap for frontend, browser, SQLite integrity, and Docker verification boundaries.
+
+**Current regression check (2026-12-22):** `backend\.venv\Scripts\python.exe -m pytest -p no:cacheprovider -v` passed 65 tests with one existing Starlette/httpx deprecation warning. Test databases are isolated temporary files.
 
 ## Limitations
 
@@ -210,8 +212,8 @@ npm run dev
 
 The Scanner page calls health, scan create, status, results, and cancel endpoints. Scan History calls scan history and results. Devices and Networks use their inventory/profile routes. Their API base URL is configured centrally with `VITE_API_BASE_URL`; copy `frontend/.env.example` to `frontend/.env.local` to override the default `http://127.0.0.1:8000`. Restart Vite after changing environment values. This is a public browser setting and must not contain secrets.
 
-While queued or running, the Scanner page refreshes status and results every 1.5 seconds and stops polling at a terminal state. Progress is completed targets divided by total targets. No timer-based progress or sample results are shown. Cancellation is reported only after the API confirms the resulting state. `no_response` is shown as “No ICMP response,” not proof that a host is offline. PTR lookup, pause/resume, and integrations for other prototype modules are not implemented.
+While queued or running, the Scanner page refreshes status and results every 1.5 seconds and stops polling at a terminal state. Progress is completed targets divided by total targets. No timer-based progress or sample results are shown. Cancellation is reported only after the API confirms the resulting state. `no_response` is shown as â€œNo ICMP response,â€ not proof that a host is offline. PTR lookup and pause/resume are outside the current scanner API scope; other routed pages have their supported API integrations documented in the frontend mapping.
 
 The app's CORS allowlist is configured with `NPS_CORS_ORIGINS`, a comma-separated list of exact origins with no wildcard. Defaults include this Vite project's `http://localhost:3000` origin and the conventional Vite `http://localhost:5173` origin, plus their `127.0.0.1` forms. CORS does not change the backend's loopback-only binding in the documented local command.
 
-For database layout, restart behavior, and repository bounds, see [DATABASE_SCHEMA.md](../docs/DATABASE_SCHEMA.md).
+For database layout, restart behavior, and repository bounds, see [DATABASE.md](../docs/DATABASE.md). For Docker deployment and SQLite backup/restore, see [DOCKER-GUIDE.md](../docs/DOCKER-GUIDE.md) and [DOCKER-GUIDE.md#backup-and-restore](../docs/DOCKER-GUIDE.md#backup-and-restore). The Compose deployment publishes backend port 8000 on loopback and mounts the persistent `network-ping-scanner-data` volume at `/data`.
